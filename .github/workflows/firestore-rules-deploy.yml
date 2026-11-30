@@ -25,6 +25,41 @@ jobs:
         env:
           FIREBASE_RULES_DEPLOYER_KEY: ${{ secrets.FIREBASE_RULES_DEPLOYER_KEY }}
 
+      - name: Diagnose service account permissions (temporary)
+        run: |
+          python3 -m pip install -q google-auth requests
+          python3 - <<'PY'
+          import json, os, requests
+          from google.oauth2 import service_account
+          import google.auth.transport.requests as tr
+          path = os.path.join(os.environ["RUNNER_TEMP"], "firebase-key.json")
+          info = json.load(open(path))
+          print("key belongs to :", info.get("client_email"))
+          print("key's project  :", info.get("project_id"))
+          creds = service_account.Credentials.from_service_account_file(
+              path, scopes=["https://www.googleapis.com/auth/cloud-platform"])
+          creds.refresh(tr.Request())
+          want = ["firebaserules.rulesets.create", "firebaserules.rulesets.get",
+                  "firebaserules.rulesets.list", "firebaserules.rulesets.test",
+                  "firebaserules.releases.create", "firebaserules.releases.update",
+                  "firebaserules.releases.get", "firebaserules.releases.list"]
+          r = requests.post(
+              "https://cloudresourcemanager.googleapis.com/v1/projects/nohungrypets:testIamPermissions",
+              headers={"Authorization": "Bearer " + creds.token},
+              json={"permissions": want})
+          print("testIamPermissions HTTP", r.status_code)
+          got = set(r.json().get("permissions", [])) if r.ok else set()
+          if not r.ok: print(r.text[:400])
+          for p in want: print(("  HAS     " if p in got else "  MISSING ") + p)
+          t = requests.post(
+              "https://firebaserules.googleapis.com/v1/projects/nohungrypets:test",
+              headers={"Authorization": "Bearer " + creds.token},
+              json={"source": {"files": [{"name": "firestore.rules",
+                    "content": open("firestore.rules").read()}]}})
+          print("rules :test HTTP", t.status_code)
+          print(t.text[:600])
+          PY
+
       - name: Deploy Firestore rules
         run: npx --yes firebase-tools@13 deploy --only firestore:rules --project nohungrypets --non-interactive
         env:
