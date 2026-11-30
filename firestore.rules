@@ -49,14 +49,24 @@ service cloud.firestore {
       allow read: if true;
       allow delete: if request.auth != null
                     && request.auth.uid == resource.data.userId;
+      // listingId must look like a Firestore auto-ID (what post.html's add()
+      // produces). Doc IDs may otherwise contain quotes, and listing IDs are
+      // rendered into inline onclick handlers on the public listings page.
       allow create: if request.auth != null
-                    && request.resource.data.userId == request.auth.uid;
+                    && request.resource.data.userId == request.auth.uid
+                    && listingId.matches('^[A-Za-z0-9]{20}$')
+                    && request.resource.data.status == 'available';
+      // Owners can edit their own listing. Anyone else signed in may only
+      // claim it: available -> claimed, stamped with the server's time, and
+      // nothing else - so an already-claimed listing can't be re-claimed.
       allow update: if request.auth != null
                     && (
                       request.auth.uid == resource.data.userId
                       || (request.resource.data.diff(resource.data).affectedKeys()
                             .hasOnly(['status', 'claimedAt'])
-                          && request.resource.data.status == 'claimed')
+                          && resource.data.status == 'available'
+                          && request.resource.data.status == 'claimed'
+                          && request.resource.data.claimedAt == request.time)
                     );
     }
 

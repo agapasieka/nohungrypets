@@ -326,6 +326,7 @@
     <div class="form-group">
       <label for="pickup">Pickup instructions</label>
       <input type="text" id="pickup" placeholder="e.g. Doorstep collection · Message me first"/>
+      <small style="display:block;margin-top:0.35rem;color:var(--muted);font-size:0.8rem">Shown publicly — don't include your address or phone number. Share those by message once someone claims.</small>
     </div>
 
     <div id="guest-details-section">
@@ -651,7 +652,9 @@
       // a claim.
       await db.collection('listings').add({
         userId: user.uid,
-        posterName: poster,
+        // Listings are publicly readable, and the site only ever shows the
+        // first name - so only store the first name.
+        posterName: (poster || '').trim().split(/\s+/)[0] || 'A member',
         postcode: getOutwardCode(post),
         itemName: name,
         category,

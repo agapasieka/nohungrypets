@@ -1399,14 +1399,14 @@
     const color = claimed ? '#9A8578' : '#E8733A';
     const animal = d.animals && d.animals.length ? d.animals[0] : 'Pet';
     const image = d.imageUrls && d.imageUrls.length
-      ? `<img src="${d.imageUrls[0]}" style="width:100%;height:80px;object-fit:cover;border-radius:8px;margin-bottom:8px">`
+      ? `<img src="${escapeHtml(d.imageUrls[0])}" style="width:100%;height:80px;object-fit:cover;border-radius:8px;margin-bottom:8px">`
       : '';
 
     const html = `
       <div style="min-width:200px;font-family:'DM Sans',sans-serif">
         ${image}
-        <div style="font-weight:900;color:#3D2B1F;font-size:0.95rem">${d.itemName || 'Item'}${claimed ? ' <span style="color:#9A8578;font-weight:700">· Claimed</span>' : ''}</div>
-        <div style="margin-top:4px;color:#7A5C4A;font-size:0.8rem;font-weight:600">${animal} · ${area} · Free</div>
+        <div style="font-weight:900;color:#3D2B1F;font-size:0.95rem">${escapeHtml(d.itemName || 'Item')}${claimed ? ' <span style="color:#9A8578;font-weight:700">· Claimed</span>' : ''}</div>
+        <div style="margin-top:4px;color:#7A5C4A;font-size:0.8rem;font-weight:600">${escapeHtml(animal)} · ${escapeHtml(area)} · Free</div>
         <div style="margin-top:10px">
           <a href="/listings" style="color:#E8733A;font-weight:900;text-decoration:none;font-size:0.85rem">View listings →</a>
         </div>
