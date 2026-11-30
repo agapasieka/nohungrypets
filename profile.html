@@ -794,8 +794,8 @@
           div.innerHTML = `
             <div class="my-listing-icon">${animalIcon}</div>
             <div class="my-listing-info">
-              <div class="my-listing-name">${data.itemName || 'Untitled Item'}</div>
-              <div class="my-listing-meta">${data.category || 'Item'} · Posted ${time} · <span class="status-span" style="color:${statusColor};font-weight:600">${statusText}</span></div>
+              <div class="my-listing-name"></div>
+              <div class="my-listing-meta"><span class="my-listing-category"></span> · Posted ${time} · <span class="status-span" style="color:${statusColor};font-weight:600">${statusText}</span></div>
             </div>
             <div class="my-listing-actions">
               ${data.status === 'available' ? `<button class="btn-sm btn-sm-edit" onclick="markClaimed('${doc.id}', this)">Mark Claimed</button>` :
@@ -803,6 +803,8 @@
               <button class="btn-sm btn-sm-delete" onclick="deleteListing('${doc.id}', this)">Delete</button>
             </div>
           `;
+          div.querySelector('.my-listing-name').textContent = data.itemName || 'Untitled Item';
+          div.querySelector('.my-listing-category').textContent = data.category || 'Item';
           listingsContainer.appendChild(div);
         });
       }
