@@ -17,20 +17,33 @@
 async function getOrCreateConversation(userId1, userId2, listingId = null, listingName = null) {
   const [smallerId, largerId] = [userId1, userId2].sort();
   const conversationId = `${smallerId}_${largerId}`;
+  const ref = db.collection('conversations').doc(conversationId);
 
   try {
-    await db.collection('conversations').doc(conversationId).set({
-      participants: [userId1, userId2],
-      lastMessage: '',
-      lastUpdated: firebase.firestore.FieldValue.serverTimestamp(),
-      unreadCount: {
-        [userId1]: 0,
-        [userId2]: 0
-      },
-      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-      relatedListingId: listingId || null,
-      relatedListingName: listingName || null
-    }, { merge: true });
+    const snap = await ref.get();
+    if (!snap.exists) {
+      await ref.set({
+        participants: [userId1, userId2],
+        lastMessage: '',
+        lastUpdated: firebase.firestore.FieldValue.serverTimestamp(),
+        unreadCount: {
+          [userId1]: 0,
+          [userId2]: 0
+        },
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        relatedListingId: listingId || null,
+        relatedListingName: listingName || null
+      });
+    } else if (listingId) {
+      // Existing conversation (one per pair of members): point it at the
+      // listing it's now about, but never reset unread counts or the last
+      // message - doing so used to wipe the other person's unread messages,
+      // so they were never notified about them.
+      await ref.update({
+        relatedListingId: listingId,
+        relatedListingName: listingName || null
+      });
+    }
 
     return conversationId;
   } catch (error) {
@@ -52,43 +65,36 @@ async function sendMessage(conversationId, senderId, text) {
   }
 
   try {
-    // Add message to subcollection
-    const messageRef = await db.collection('conversations')
-      .doc(conversationId)
-      .collection('messages')
-      .add({
-        senderId: senderId,
-        text: text.trim(),
-        timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-        read: false
-      });
-
-    // Update conversation metadata
-    await db.collection('conversations').doc(conversationId).update({
-      lastMessage: text.trim(),
-      lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
-    });
-
-    // Increment unread count for the other participant
-    const conversationDoc = await db.collection('conversations').doc(conversationId).get();
-    if (conversationDoc.exists) {
-      const participants = conversationDoc.data().participants || [];
-      const otherParticipantId = participants.find(id => id !== senderId);
-
-      if (otherParticipantId) {
-        // Get current unreadCount
-        const data = conversationDoc.data();
-        const unreadCount = data.unreadCount || {};
-
-        // Increment the count for the other participant
-        unreadCount[otherParticipantId] = (unreadCount[otherParticipantId] || 0) + 1;
-
-        // Update the entire unreadCount object
-        await db.collection('conversations').doc(conversationId).update({
-          unreadCount: unreadCount
-        });
-      }
+    const convRef = db.collection('conversations').doc(conversationId);
+    const convSnap = await convRef.get();
+    if (!convSnap.exists) {
+      throw new Error('Conversation not found');
     }
+    const participants = convSnap.data().participants || [];
+    const otherParticipantId = participants.find(id => id !== senderId);
+
+    // One atomic write: the message, the conversation summary and the
+    // recipient's unread count all land together. Previously these were three
+    // separate writes with a read-modify-write of the whole unreadCount map,
+    // so two messages close together could lose an increment, and the email
+    // notifier could see the new message before its unread count was set.
+    const batch = db.batch();
+    batch.set(convRef.collection('messages').doc(), {
+      senderId: senderId,
+      text: text.trim(),
+      timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+      read: false
+    });
+    const update = {
+      lastMessage: text.trim(),
+      lastSenderId: senderId,
+      lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    if (otherParticipantId) {
+      update[`unreadCount.${otherParticipantId}`] = firebase.firestore.FieldValue.increment(1);
+    }
+    batch.update(convRef, update);
+    await batch.commit();
   } catch (error) {
     console.error('Error sending message:', error);
     throw error;

@@ -1008,6 +1008,14 @@
   }
   
   // ── MESSAGING ──────────────────────────────────────────
+  // Message text, previews and listing names are written by other members,
+  // so always escape them before putting them into the page.
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
   function renderConversationsList(conversations) {
     const list = document.getElementById('conversations-list');
     if (!list) return;
@@ -1021,10 +1029,10 @@
         ? conv.lastUpdated.toDate().toLocaleDateString('en-GB', { day:'numeric', month:'short' })
         : '';
       return `
-        <div class="conversation-item" onclick="openConversation('${conv.id}', '${conv.relatedListingName || 'Conversation'}')">
+        <div class="conversation-item" data-conversation-id="${escapeHtml(conv.id)}" data-title="${escapeHtml(conv.relatedListingName || 'Conversation')}">
           <div class="conversation-header">
-            <h4>${conv.relatedListingName || 'Conversation'}</h4>
-            <p class="conversation-last-message">${conv.lastMessage || 'No messages yet'}</p>
+            <h4>${escapeHtml(conv.relatedListingName || 'Conversation')}</h4>
+            <p class="conversation-last-message">${escapeHtml(conv.lastMessage || 'No messages yet')}</p>
           </div>
           <div class="conversation-meta">
             <span class="conversation-time">${lastUpdated}</span>
@@ -1033,6 +1041,9 @@
         </div>
       `;
     }).join('');
+    list.querySelectorAll('.conversation-item').forEach(item => {
+      item.addEventListener('click', () => openConversation(item.dataset.conversationId, item.dataset.title));
+    });
   }
   
   function updateUnreadBadge(conversations) {
@@ -1098,7 +1109,7 @@
         return `
           <div class="message-item ${isSent ? 'message-sent' : 'message-received'}">
             <div>
-              <div class="message-content">${msg.text}</div>
+              <div class="message-content">${escapeHtml(msg.text)}</div>
               <div class="message-meta">${time}</div>
             </div>
           </div>
