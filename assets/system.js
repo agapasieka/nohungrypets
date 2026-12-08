@@ -486,7 +486,10 @@ async function visuals() {
     import(new URL('ui/ui.js', HERE).href).then(m => m.default),
   ]);
   const name = el => el.dataset.uiLoad || el.dataset.ui || '';
-  const loops = el => !phone && !!el.closest('[data-ui-loop], [data-ui-cycles]');
+  // NoHungryPets: <html data-ui-phone-play> lets the marked card loops run on a phone too (ui.js plan()
+  // does the same); grounds stay still there and reduced motion still holds everything.
+  const phonePlay = document.documentElement.hasAttribute('data-ui-phone-play') && !kindOther();
+  const loops = el => (!phone || phonePlay) && !!el.closest('[data-ui-loop], [data-ui-cycles]');
   // a fragment that does not loop is held on its finished picture as soon as its own load resolves
   frags.forEach(el => { if (!loops(el)) el.setAttribute('data-ui-still', ''); });
   const opts = el => { try { return JSON.parse(el.dataset.uiOpts || '{}'); } catch { return {}; } };
