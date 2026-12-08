@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-type="software" data-radius="soft" data-ground="sky" data-buttons="pill" data-motion>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sky" data-buttons="pill" data-motion data-ui-phone-play>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -102,7 +102,26 @@
   /* the phone: the rules photograph keeps a 4:3 frame under the two lists, in the section's two screens */
   @media (max-width: 639px) { #rules .frame--fill { height: auto; flex: none; --ratio: 100%; } #questions .frame--photo { --ratio: 100% !important; } }
   /* the tablet: the steps and the questions stack into two screens (layout-v4.md, the tablet) */
-  @media (min-width: 640px) and (max-width: 1023px) { #how { --h: 2 } #questions { --h: 2 } }
+  /* the tablet (640 to 1023): one screen a section, the steps two */
+  @media (min-width: 640px) and (max-width: 1023px) {
+    /* steps: the three cards stacked over two screens */
+    #how { --h: 2 }
+    /* rules: the two lists side by side, the photograph across under them */
+    #rules .grid.fill { display: grid; grid-template-rows: auto minmax(200px, 1fr); column-gap: var(--gutter); row-gap: var(--s-6); }
+    #rules .grid.fill > .span-3 { grid-column: span 6; }
+    #rules .grid.fill > .frame--fill { grid-column: 1 / -1; height: auto; }
+    /* questions: the photograph beside the heading, the answers across under them */
+    #questions .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--s-5); }
+    #questions .grid > .span-5 > .frame { --ratio: 48% !important; }
+    #questions .grid > .span-5 { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-5); align-items: start; }
+    #questions .grid > .span-5 > :not(.frame) { grid-column: 1; }
+    #questions .grid > .span-5 > .frame { grid-column: 2; grid-row: 1 / span 3; }
+    #questions .grid > .faq { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--gutter); align-items: start; }
+    #questions .faq > .faq__item:first-child { padding-top: var(--s-5); }
+    /* footer: the words across, then the three link columns from line to line */
+    #contact .closing__links .grid > .span-4 { grid-column: 1 / -1; }
+    #contact .closing__links .grid > .footer__col { grid-column: auto / span 4; }
+  }
   /* 1024 to 1279 the three steps go two-up, then the third across: two screens there */
   @media (min-width: 1024px) and (max-width: 1279px) { #how { --h: 2 } }
   /* close-word: the name hand-set per breakpoint so it runs line to line (sections-library.md, close-word) */
@@ -322,7 +341,7 @@
         </article>
         <article class="card card--row span-4 m-nolift">
           <span class="step-num">3</span>
-          <h3>Claim and collect nearby</h3>
+          <h3>Claim and collect pet food</h3>
           <p>Claim an item and the owner is messaged for you. Then agree a doorstep or porch pickup.</p>
           <div class="panel">
             <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:340px;--ax:max(24px, 50% - 170px);--ay:32px;--ay-sm:16px">
@@ -394,7 +413,7 @@
           <div class="faq__item"><h3>Is sharing pet food here free?</h3><p>Yes. Posting, claiming and messaging cost nothing, and nobody may ask for money or swaps.</p></div>
           <div class="faq__item"><h3>How far away is the pet food?</h3><p>You set the radius. Most people look within 2 miles.</p></div>
           <div class="faq__item"><h3>What happens after food is claimed?</h3><p>It shows a Claimed badge for 24 hours, then it is archived.</p></div>
-          <div class="faq__item"><h3>How many listings can I claim?</h3><p>Up to 2 a week, so the food reaches more neighbours.</p></div>
+          <div class="faq__item"><h3>How much pet food can I claim?</h3><p>Up to 2 listings a week, so the food reaches more neighbours.</p></div>
           <div class="faq__item"><h3>I have a lot of pet food. Where can it go?</h3><p>A local pet food bank or shelter. Search for ones near you:</p>
             <form class="foodbank" id="foodbank-form" role="search" novalidate>
               <div class="field"><label for="foodbank-q">Postcode or town</label>
