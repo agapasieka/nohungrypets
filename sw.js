@@ -13,12 +13,13 @@
 //
 // Bump CACHE_VERSION on any change to this file or to SHELL_URLS so old
 // caches get cleared on the next visit.
-const CACHE_VERSION = 'nhp-shell-v2';
+const CACHE_VERSION = 'nhp-shell-v3';
 
 const SHELL_URLS = [
   '/', '/index.html', '/about.html', '/admin.html', '/contact.html',
   '/guidelines.html', '/listings.html', '/login.html', '/map.html',
   '/post.html', '/privacy.html', '/profile.html', '/terms.html',
+  '/old.html', '/credits.html', '/assets/system.css', '/assets/system.js',
   '/css/style.css', '/js/auth.js', '/js/main.js', '/js/messaging.js',
   '/manifest.json',
   '/icons/icon-192.png', '/icons/icon-512.png',
