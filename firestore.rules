@@ -57,20 +57,21 @@ service cloud.firestore {
                     && listingId.matches('^[A-Za-z0-9]{20}$')
                     && request.resource.data.status == 'available';
       // Owners can edit their own listing. Anyone else signed in may only
-      // claim it: available -> claimed, stamped with the server's time and
-      // the claimer's uid, and nothing else - so an already-claimed listing
-      // can't be re-claimed. The claim must be written in the same commit as
-      // the claimer's claimLimits/{uid} record (below), which is what
-      // enforces the limit of 2 claims per 7 days.
+      // claim it: available -> claimed, stamped with the server's time, and
+      // nothing else - so an already-claimed listing can't be re-claimed.
+      // The claim must be written in the same commit as the claimer's
+      // private claimLimits/{uid} record (below), which is what enforces the
+      // limit of 2 claims per 7 days. The claimer's uid is deliberately NOT
+      // stored on the listing: listings are public, and it would expose who
+      // claimed what.
       allow update: if request.auth != null
                     && (
                       request.auth.uid == resource.data.userId
                       || (request.resource.data.diff(resource.data).affectedKeys()
-                            .hasOnly(['status', 'claimedAt', 'claimedBy'])
+                            .hasOnly(['status', 'claimedAt'])
                           && resource.data.status == 'available'
                           && request.resource.data.status == 'claimed'
                           && request.resource.data.claimedAt == request.time
-                          && request.resource.data.claimedBy == request.auth.uid
                           && existsAfter(/databases/$(database)/documents/claimLimits/$(request.auth.uid))
                           && getAfter(/databases/$(database)/documents/claimLimits/$(request.auth.uid)).data.lastClaimAt == request.time
                           && getAfter(/databases/$(database)/documents/claimLimits/$(request.auth.uid)).data.lastListingId == listingId)
@@ -85,8 +86,10 @@ service cloud.firestore {
     // pre-filled. Readable by its owner (to show when they can claim again)
     // and by admins.
     match /claimLimits/{uid} {
+      // The listing it names goes from available to claimed in this commit.
       function claimIsInSameCommit() {
-        return getAfter(/databases/$(database)/documents/listings/$(request.resource.data.lastListingId)).data.claimedBy == uid
+        return get(/databases/$(database)/documents/listings/$(request.resource.data.lastListingId)).data.status == 'available'
+               && getAfter(/databases/$(database)/documents/listings/$(request.resource.data.lastListingId)).data.status == 'claimed'
                && getAfter(/databases/$(database)/documents/listings/$(request.resource.data.lastListingId)).data.claimedAt == request.time;
       }
       function validShape() {

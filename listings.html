@@ -732,7 +732,8 @@
         ownerId = data.userId;
         itemName = data.itemName || 'Untitled Item';
         const now = firebase.firestore.FieldValue.serverTimestamp();
-        tx.update(listingRef, { status: 'claimed', claimedAt: now, claimedBy: user.uid });
+        // The claimer is not stored on the (public) listing; claimLimits links them privately.
+        tx.update(listingRef, { status: 'claimed', claimedAt: now });
         tx.set(limitRef, {
           windowStart: newWindow ? now : limit.windowStart,
           count: newWindow ? 1 : limit.count + 1,
