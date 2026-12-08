@@ -1,0 +1,104 @@
+{
+ "note": "Credits for the photographs in this folder: photos.mjs credits prints the footer block for the ones the pages use.",
+ "photos": [
+  {
+   "file": "photo-f21446496-1280.jpg",
+   "files": [
+    "photo-f21446496-500.jpg",
+    "photo-f21446496-960.jpg",
+    "photo-f21446496-1280.jpg"
+   ],
+   "id": "f21446496",
+   "alt": "A cat pauses over a bowl of food, 2011",
+   "by": "Linda Hosek",
+   "licence": "Public domain",
+   "licenceUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+   "page": "https://commons.wikimedia.org/wiki/File:A_cat_pauses_over_a_bowl_of_food,_2011.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f128244943-960.jpg",
+   "files": [
+    "photo-f128244943-500.jpg",
+    "photo-f128244943-960.jpg"
+   ],
+   "id": "f128244943",
+   "alt": "Dog food in a bowl",
+   "by": "James Redekop",
+   "licence": "CC BY-SA 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Dog_food_in_a_bowl.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f45552617-960.jpg",
+   "files": [
+    "photo-f45552617-500.jpg",
+    "photo-f45552617-960.jpg"
+   ],
+   "id": "f45552617",
+   "alt": "A cat eating a meal",
+   "by": "Carsondelake",
+   "licence": "CC BY-SA 3.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "page": "https://commons.wikimedia.org/wiki/File:A_cat_eating_a_meal.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f16805578-960.jpg",
+   "files": [
+    "photo-f16805578-500.jpg",
+    "photo-f16805578-960.jpg"
+   ],
+   "id": "f16805578",
+   "alt": "Louie and Droid",
+   "by": "Jean",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Louie_and_Droid.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f880322-960.jpg",
+   "files": [
+    "photo-f880322-500.jpg",
+    "photo-f880322-960.jpg"
+   ],
+   "id": "f880322",
+   "alt": "Cat and Cat Foods",
+   "by": "No machine-readable author provided. NekoJaNekoJa~commonswiki assumed (based on copyright claims).",
+   "licence": "CC BY-SA 3.0",
+   "licenceUrl": "http://creativecommons.org/licenses/by-sa/3.0/",
+   "page": "https://commons.wikimedia.org/wiki/File:Cat_and_Cat_Foods.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f199033750-960.jpg",
+   "files": [
+    "photo-f199033750-500.jpg",
+    "photo-f199033750-960.jpg"
+   ],
+   "id": "f199033750",
+   "alt": "Person relaxing at home with a small white dog on a blanket in a warm indoor setting",
+   "by": "Shixart1985",
+   "licence": "CC BY 2.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Person_relaxing_at_home_with_a_small_white_dog_on_a_blanket_in_a_warm_indoor_setting.jpg",
+   "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f70650331-960.jpg",
+   "files": [
+    "photo-f70650331-500.jpg",
+    "photo-f70650331-960.jpg"
+   ],
+   "id": "f70650331",
+   "alt": "Kölyök kuvasz",
+   "by": "Vkoves",
+   "licence": "Public domain",
+   "licenceUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+   "page": "https://commons.wikimedia.org/wiki/File:K%C3%B6ly%C3%B6k_kuvasz.jpg",
+   "source": "Wikimedia Commons"
+  }
+ ]
+}
