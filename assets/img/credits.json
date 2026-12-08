@@ -99,6 +99,20 @@
    "licenceUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
    "page": "https://commons.wikimedia.org/wiki/File:K%C3%B6ly%C3%B6k_kuvasz.jpg",
    "source": "Wikimedia Commons"
+  },
+  {
+   "file": "photo-f64366852-960.jpg",
+   "files": [
+    "photo-f64366852-500.jpg",
+    "photo-f64366852-960.jpg"
+   ],
+   "id": "f64366852",
+   "alt": "Dog-2617516 1920",
+   "by": "Joanna Malinowska",
+   "licence": "CC0",
+   "licenceUrl": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "page": "https://commons.wikimedia.org/wiki/File:Dog-2617516_1920.jpg",
+   "source": "Wikimedia Commons"
   }
  ]
 }

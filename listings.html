@@ -470,6 +470,19 @@
     if (param) filters.postcode = param.trim().toUpperCase();
   })();
 
+  // Optional animal pre-filter (e.g. from the homepage menu: listings.html?animal=Dog).
+  // Only a value that matches one of the animal chips is applied.
+  (function applyAnimalParam() {
+    const param = new URLSearchParams(window.location.search).get('animal');
+    if (!param) return;
+    const chip = Array.from(document.querySelectorAll('#animal-filters .chip'))
+      .find(c => c.getAttribute('data-val') === param);
+    if (!chip) return;
+    document.querySelectorAll('#animal-filters .chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    filters.animal = param;
+  })();
+
   const animalEmojis = {
     'Dog':'🐕','Cat':'🐈','Rabbit':'🐇',
     'Small pets':'🐹','Bird':'🐦','Reptile':'🦎',
