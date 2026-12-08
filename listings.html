@@ -674,6 +674,11 @@
     grid.classList.toggle('list-view', type === 'list');
   }
 
+  // Fair-use limit: at most this many claims per person in a 7-day window.
+  // Enforced by firestore.rules (claimLimits/{uid}); keep the two in step.
+  const CLAIM_LIMIT = 2;
+  const CLAIM_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
   // Claim a listing by id. Triggered by the Claim button (on the card or in
   // the detail modal) — never by clicking the card itself.
   async function claimListing(e, listingId) {
@@ -702,17 +707,37 @@
       // Claim atomically: read status and write 'claimed' inside one
       // transaction so a stale page or two simultaneous clicks can't both
       // succeed (which would double-count and double-message the owner).
+      // The claim and the claimer's claimLimits record are written together;
+      // firestore.rules rejects a claim that would make it more than
+      // CLAIM_LIMIT claims in a 7-day window.
+      const limitRef = db.collection('claimLimits').doc(user.uid);
       let ownerId, itemName;
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(listingRef);
+        const limitSnap = await tx.get(limitRef);
         if (!snap.exists) throw new Error('not-found');
         const data = snap.data();
         if (data.status !== 'available') throw new Error('already-claimed');
+        if (data.userId === user.uid) throw new Error('own-listing');
+
+        const limit = limitSnap.exists ? limitSnap.data() : null;
+        const windowStartMs = limit && limit.windowStart ? limit.windowStart.toMillis() : 0;
+        const newWindow = !limit || Date.now() - windowStartMs >= CLAIM_WINDOW_MS;
+        if (!newWindow && limit.count >= CLAIM_LIMIT) {
+          const err = new Error('claim-limit');
+          err.nextClaimAt = new Date(windowStartMs + CLAIM_WINDOW_MS);
+          throw err;
+        }
+
         ownerId = data.userId;
         itemName = data.itemName || 'Untitled Item';
-        tx.update(listingRef, {
-          status: 'claimed',
-          claimedAt: firebase.firestore.FieldValue.serverTimestamp()
+        const now = firebase.firestore.FieldValue.serverTimestamp();
+        tx.update(listingRef, { status: 'claimed', claimedAt: now, claimedBy: user.uid });
+        tx.set(limitRef, {
+          windowStart: newWindow ? now : limit.windowStart,
+          count: newWindow ? 1 : limit.count + 1,
+          lastClaimAt: now,
+          lastListingId: listingId
         });
       });
 
@@ -761,6 +786,14 @@
         if (local) local.status = 'claimed';
       } else if (err && err.message === 'not-found') {
         showToast('That listing is no longer available.', 'warning');
+      } else if (err && err.message === 'own-listing') {
+        showToast('This is your own listing, so it can\'t be claimed.', 'warning');
+      } else if (err && err.message === 'claim-limit') {
+        const when = err.nextClaimAt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+        showToast(`You've claimed ${CLAIM_LIMIT} listings this week. You can claim again on ${when}. 🐾`, 'warning');
+      } else if (err && err.code === 'permission-denied') {
+        // The rules said no: most likely the weekly limit, judged on the server's clock.
+        showToast(`You can claim up to ${CLAIM_LIMIT} listings a week. Please try again later. 🐾`, 'warning');
       } else {
         showToast('Error claiming listing. Please try again.', 'error');
       }
