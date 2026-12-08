@@ -1,0 +1,1471 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 NoHungryPets -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>NoHungryPets – Share Pet Food In Your Area</title>
+  <meta name="robots" content="noindex">
+  <link rel="manifest" href="/manifest.json">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NoHungryPets">
+  <meta property="og:title" content="NoHungryPets — Share Pet Food In Your Area">
+  <meta property="og:description" content="Share surplus pet food and supplies with neighbours nearby — completely free, always. Every pet deserves a full bowl.">
+  <meta property="og:image" content="https://nohungrypets.co.uk/images/social-share.png">
+  <meta property="og:url" content="https://nohungrypets.co.uk/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="NoHungryPets — Share Pet Food In Your Area">
+  <meta name="twitter:description" content="Share surplus pet food and supplies with neighbours nearby — completely free, always. Every pet deserves a full bowl.">
+  <meta name="twitter:image" content="https://nohungrypets.co.uk/images/social-share.png">
+  <meta name="theme-color" content="#E8733A">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,700;0,900;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --cream: #FAF6EF;
+      --warm: #F2E8D9;
+      --orange: #E8733A;
+      --orange-deep: #C4542A;
+      --green: #3A7D5A;
+      --green-light: #EAF3EC;
+      --brown: #3D2B1F;
+      --brown-mid: #7A5C4A;
+      --text: #2A1F17;
+      --muted: #9A8578;
+      --white: #FFFFFF;
+      --card-shadow: 0 4px 24px rgba(61,43,31,0.10);
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background: var(--cream);
+      color: var(--text);
+      overflow-x: hidden;
+    }
+
+    a { color: inherit; }
+    a:visited { color: inherit; }
+    a:active { color: inherit; }
+
+    /* ── NAV ── */
+    nav {
+      position: relative; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 1rem 2.5rem;
+      background: rgba(250,246,239,0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(61,43,31,0.08);
+    }
+    .nav-logo {
+      display: flex; align-items: center; gap: 0.6rem;
+      font-family: 'Fraunces', serif; font-size: 1.4rem; font-weight: 900;
+      color: var(--brown); text-decoration: none;
+    }
+    .nav-logo .paw { font-size: 1.6rem; }
+    .nav-logo span { color: var(--orange); }
+    .nav-links { display: flex; align-items: center; gap: 2rem; }
+    .nav-links a {
+      text-decoration: none; color: var(--brown-mid);
+      font-size: 0.9rem; font-weight: 500;
+      transition: color 0.2s;
+    }
+    .nav-links a:hover { color: var(--orange); }
+    .btn-nav {
+      background: var(--orange); color: white;
+      padding: 0.55rem 1.4rem; border-radius: 50px;
+      font-weight: 600; font-size: 0.88rem;
+      text-decoration: none; transition: background 0.2s, transform 0.15s;
+    }
+    .btn-nav:hover { background: var(--orange-deep); transform: translateY(-1px); }
+    /* Nearby-listings notification bell */
+    .nav-bell {
+      position: relative; font-size: 1.25rem; text-decoration: none;
+      line-height: 1; cursor: pointer; transition: transform 0.15s;
+    }
+    .nav-bell:hover { transform: translateY(-1px); }
+    .nav-bell-badge {
+      position: absolute; top: -0.5rem; right: -0.6rem;
+      background: var(--orange); color: white;
+      min-width: 1.1rem; height: 1.1rem; padding: 0 0.3rem;
+      border-radius: 50px; font-size: 0.68rem; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'DM Sans', sans-serif;
+    }
+
+    /* ── HERO ── */
+    .hero {
+      min-height: 100vh;
+      display: flex; align-items: center;
+      padding: 5rem 2.5rem 4rem;
+      position: relative;
+      background: var(--cream);
+      overflow: hidden;
+    }
+    .hero::before {
+      content: '';
+      position: absolute; top: -120px; right: -120px;
+      width: 600px; height: 600px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(232,115,58,0.12) 0%, transparent 70%);
+      pointer-events: none;
+    }
+    .hero::after {
+      content: '';
+      position: absolute; bottom: -80px; left: -80px;
+      width: 400px; height: 400px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(58,125,90,0.10) 0%, transparent 70%);
+      pointer-events: none;
+    }
+    .hero-inner {
+      max-width: 1200px; margin: 0 auto; width: 100%;
+      display: grid; grid-template-columns: 1.2fr 0.8fr;
+      gap: 4rem; align-items: center;
+    }
+    .hero-badge {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      background: var(--green-light); color: var(--green);
+      padding: 0.4rem 1rem; border-radius: 50px;
+      font-size: 0.82rem; font-weight: 600;
+      margin-bottom: 1.5rem;
+      animation: fadeUp 0.6s ease both;
+    }
+    .hero h1 {
+      font-family: 'Fraunces', serif;
+      font-size: clamp(2.8rem, 5vw, 4.2rem);
+      font-weight: 900; line-height: 1.05;
+      color: var(--brown);
+      margin-bottom: 1.5rem;
+      animation: fadeUp 0.6s 0.1s ease both;
+    }
+    .hero h1 em {
+      font-style: italic; color: var(--orange);
+    }
+    .hero p {
+      font-size: 1.1rem; color: var(--brown-mid);
+      line-height: 1.7; margin-bottom: 2.5rem;
+      max-width: 480px;
+      animation: fadeUp 0.6s 0.2s ease both;
+    }
+    .hero-ctas {
+      display: flex; gap: 1rem; flex-wrap: wrap;
+      animation: fadeUp 0.6s 0.3s ease both;
+    }
+    .btn-primary {
+      background: var(--orange); color: white;
+      padding: 0.9rem 2rem; border-radius: 50px;
+      font-weight: 600; font-size: 1rem;
+      text-decoration: none; border: none; cursor: pointer;
+      transition: background 0.2s, transform 0.15s, box-shadow 0.2s;
+      box-shadow: 0 4px 16px rgba(232,115,58,0.35);
+    }
+    .btn-primary:hover {
+      background: var(--orange-deep);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(232,115,58,0.4);
+    }
+    .btn-secondary {
+      background: transparent; color: var(--brown);
+      padding: 0.9rem 2rem; border-radius: 50px;
+      font-weight: 600; font-size: 1rem;
+      text-decoration: none; border: 2px solid rgba(61,43,31,0.2);
+      transition: border-color 0.2s, transform 0.15s;
+    }
+    .btn-secondary:hover {
+      border-color: var(--orange); color: var(--orange);
+      transform: translateY(-2px);
+    }
+    .hero-stats {
+      display: flex; gap: 2rem; margin-top: 3rem;
+      animation: fadeUp 0.6s 0.4s ease both;
+    }
+    .stat { text-align: left; }
+    .stat-num {
+      font-family: 'Fraunces', serif; font-size: 1.8rem;
+      font-weight: 900; color: var(--brown);
+    }
+    .stat-label { font-size: 0.8rem; color: var(--muted); font-weight: 500; }
+
+    /* Hero Map Card */
+    .hero-visual {
+      position: relative;
+      animation: fadeUp 0.6s 0.2s ease both;
+    }
+    @media (min-width: 1000px) {
+      .hero-visual { margin-top: 2.25rem; }
+    }
+    .map-card {
+      display: block;
+      background: white; border-radius: 24px;
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+      position: relative;
+      text-decoration: none;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .map-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 32px rgba(61,43,31,0.18);
+    }
+    .map-card-header {
+      padding: 1.2rem 1.5rem;
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid rgba(61,43,31,0.06);
+    }
+    .map-card-title {
+      font-family: 'Fraunces', serif; font-weight: 700;
+      font-size: 1rem; color: var(--brown);
+    }
+    .map-card-subtitle { font-size: 0.78rem; color: var(--muted); }
+    .map-placeholder {
+      height: 280px;
+      background: linear-gradient(135deg, #e8f4e8 0%, #d4ecd8 50%, #c8e6cc 100%);
+      position: relative; overflow: hidden;
+    }
+    .map-placeholder::before {
+      content: '';
+      position: absolute; inset: 0;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.4) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.4) 1px, transparent 1px),
+        linear-gradient(rgba(255,255,255,0.15) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.15) 1px, transparent 1px);
+      background-size: 80px 80px, 80px 80px, 20px 20px, 20px 20px;
+    }
+    .map-overlay-text {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 1.25rem;
+    }
+    .map-pin-demo {
+      width: 48px; height: 48px; border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      background: var(--orange);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 16px rgba(232,115,58,0.5);
+      animation: bounce 2s ease-in-out infinite;
+      /* the 45deg rotation makes the teardrop's visual bounds taller than
+         the 48px box, so it needs extra clearance above the pill below it */
+      margin-bottom: 12px;
+    }
+    .map-pin-demo span { transform: rotate(45deg); font-size: 1.2rem; }
+    @keyframes bounce {
+      0%, 100% { transform: rotate(-45deg) translateY(0); }
+      50% { transform: rotate(-45deg) translateY(-6px); }
+    }
+    .map-overlay-text p {
+      font-size: 0.85rem; color: var(--green); font-weight: 600;
+      background: white; padding: 0.4rem 1rem; border-radius: 50px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .listing-float {
+      position: absolute;
+      z-index: 2;
+      background: white; border-radius: 16px;
+      padding: 0.8rem 1rem;
+      box-shadow: 0 8px 32px rgba(61,43,31,0.15);
+      display: flex; align-items: center; gap: 0.75rem;
+      min-width: 200px;
+    }
+    .listing-float-1 {
+      top: -20px; right: -20px;
+      animation: floatA 4s ease-in-out infinite;
+    }
+    .listing-float-2 {
+      bottom: -20px; left: -30px;
+      animation: floatB 4s 1s ease-in-out infinite;
+    }
+    @keyframes floatA {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+    @keyframes floatB {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(8px); }
+    }
+    .listing-icon {
+      width: 40px; height: 40px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.3rem; flex-shrink: 0;
+    }
+    .listing-icon-orange { background: rgba(232,115,58,0.12); }
+    .listing-icon-green { background: var(--green-light); }
+    .listing-info-name { font-size: 0.82rem; font-weight: 600; color: var(--brown); }
+    .listing-info-dist { font-size: 0.72rem; color: var(--muted); }
+    .listing-info-tag {
+      font-size: 0.68rem; font-weight: 600; color: var(--green);
+      background: var(--green-light); padding: 0.15rem 0.5rem;
+      border-radius: 50px; display: inline-block; margin-top: 0.2rem;
+    }
+
+    /* ── HOW IT WORKS ── */
+    .section { padding: 6rem 2.5rem; }
+    .section-inner { max-width: 1200px; margin: 0 auto; }
+    .section-tag {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em;
+      text-transform: uppercase; color: var(--orange);
+      margin-bottom: 1rem;
+    }
+    .section-title {
+      font-family: 'Fraunces', serif; font-size: clamp(2rem, 4vw, 3rem);
+      font-weight: 900; color: var(--brown); line-height: 1.1;
+      margin-bottom: 1rem;
+    }
+    .section-sub {
+      font-size: 1.05rem; color: var(--brown-mid);
+      line-height: 1.7; max-width: 560px;
+    }
+
+    .how-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 2rem; margin-top: 4rem;
+    }
+    .how-card {
+      background: white; border-radius: 20px;
+      padding: 2rem; position: relative;
+      box-shadow: var(--card-shadow);
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .how-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 12px 40px rgba(61,43,31,0.14);
+    }
+    .how-num {
+      font-family: 'Fraunces', serif; font-size: 4rem;
+      font-weight: 900; color: rgba(232,115,58,0.12);
+      line-height: 1; margin-bottom: 0.5rem;
+    }
+    .how-icon { font-size: 2rem; margin-bottom: 1rem; display: block; }
+    .how-card h3 {
+      font-family: 'Fraunces', serif; font-size: 1.2rem;
+      font-weight: 700; color: var(--brown); margin-bottom: 0.6rem;
+    }
+    .how-card p { font-size: 0.9rem; color: var(--brown-mid); line-height: 1.6; }
+
+    /* ── LISTINGS SECTION ── */
+    .listings-section { background: var(--warm); }
+    .listings-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 1.5rem; margin-top: 3rem;
+    }
+    .listing-card {
+      background: white; border-radius: 20px;
+      overflow: hidden; box-shadow: var(--card-shadow);
+      transition: transform 0.2s, box-shadow 0.2s;
+      cursor: pointer;
+    }
+    .listing-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 12px 40px rgba(61,43,31,0.14);
+    }
+    .listing-card-img {
+      height: 160px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 4rem;
+      position: relative;
+    }
+    .listing-card-img-1 { background: linear-gradient(135deg, #FEF3EC, #FDDEC8); }
+    .listing-card-img-2 { background: linear-gradient(135deg, #EAF3EC, #C8E6CC); }
+    .listing-card-img-3 { background: linear-gradient(135deg, #FEF3EC, #FFE4D6); }
+    .listing-badge {
+      position: absolute; top: 12px; left: 12px;
+      background: var(--green); color: white;
+      padding: 0.25rem 0.7rem; border-radius: 50px;
+      font-size: 0.72rem; font-weight: 700;
+    }
+    .listing-card-body { padding: 1.2rem; }
+    .listing-card-body h4 {
+      font-family: 'Fraunces', serif; font-weight: 700;
+      font-size: 1rem; color: var(--brown); margin-bottom: 0.3rem;
+    }
+    .listing-meta {
+      display: flex; align-items: center; gap: 1rem;
+      font-size: 0.78rem; color: var(--muted); margin-bottom: 0.8rem;
+    }
+    .listing-meta span { display: flex; align-items: center; gap: 0.3rem; }
+    .listing-animals {
+      display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 1rem;
+    }
+    .animal-tag {
+      background: var(--green-light); color: var(--green);
+      padding: 0.2rem 0.6rem; border-radius: 50px;
+      font-size: 0.72rem; font-weight: 600;
+    }
+    .listing-card-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0.8rem 1.2rem; border-top: 1px solid rgba(61,43,31,0.06);
+    }
+    .user-info { display: flex; align-items: center; gap: 0.5rem; }
+    .user-avatar {
+      width: 28px; height: 28px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.8rem; font-weight: 700; color: white;
+    }
+    .avatar-1 { background: var(--orange); }
+    .avatar-2 { background: var(--green); }
+    .avatar-3 { background: var(--brown-mid); }
+    .user-name { font-size: 0.78rem; color: var(--brown-mid); font-weight: 500; }
+    .btn-claim {
+      background: var(--orange); color: white;
+      padding: 0.4rem 1rem; border-radius: 50px;
+      font-size: 0.78rem; font-weight: 700;
+      border: none; cursor: pointer;
+      transition: background 0.2s, transform 0.15s;
+    }
+    .btn-claim:hover { background: var(--orange-deep); transform: scale(1.05); }
+
+    /* ── MAP SECTION ── */
+    .map-section { padding: 6rem 2.5rem; }
+    .map-section-inner {
+      max-width: 1200px; margin: 0 auto;
+      display: grid; grid-template-columns: 1fr 1.4fr;
+      gap: 4rem; align-items: center;
+    }
+    .location-search {
+      display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.9rem;
+    }
+    .location-search input {
+      flex: 1 1 220px; min-width: 0;
+      padding: 0.8rem 1rem; border-radius: 12px;
+      border: 1px solid rgba(61,43,31,0.15);
+      font-family: 'DM Sans', sans-serif; font-size: 0.9rem;
+      color: var(--brown); background: white;
+    }
+    .location-search input:focus { outline: none; border-color: var(--orange); }
+    .location-search button {
+      flex: 0 0 auto; padding: 0.8rem 1.3rem; border-radius: 12px;
+      border: none; cursor: pointer; background: var(--orange); color: white;
+      font-family: 'DM Sans', sans-serif; font-weight: 800; font-size: 0.9rem;
+      transition: background 0.2s;
+    }
+    .location-search button:hover { background: var(--orange-deep); }
+
+    .map-features h2 {
+      font-family: 'Fraunces', serif; font-size: 2.4rem;
+      font-weight: 900; color: var(--brown);
+      line-height: 1.1; margin-bottom: 1rem;
+    }
+    .map-features p {
+      font-size: 1rem; color: var(--brown-mid);
+      line-height: 1.7; margin-bottom: 2rem;
+    }
+    .feature-list { display: flex; flex-direction: column; gap: 1rem; }
+    .feature-item {
+      display: flex; align-items: flex-start; gap: 1rem;
+      padding: 1rem; background: white; border-radius: 14px;
+      box-shadow: 0 2px 12px rgba(61,43,31,0.07);
+      transition: transform 0.2s;
+    }
+    .feature-item:hover { transform: translateX(4px); }
+    .feature-icon {
+      width: 42px; height: 42px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.2rem; flex-shrink: 0;
+      background: rgba(232,115,58,0.1);
+    }
+    .feature-item h4 {
+      font-weight: 600; font-size: 0.92rem;
+      color: var(--brown); margin-bottom: 0.2rem;
+    }
+    .feature-item p { font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin: 0; }
+
+    /* ── SIGNUP SECTION ── */
+    .signup-section {
+      padding: 6rem 2.5rem;
+      background: var(--brown);
+      position: relative; overflow: hidden;
+    }
+    .signup-section::before {
+      content: '🐾';
+      position: absolute; font-size: 20rem; opacity: 0.04;
+      top: -2rem; right: -2rem; pointer-events: none;
+    }
+    .signup-inner {
+      max-width: 720px; margin: 0 auto; text-align: center;
+    }
+    .signup-section .section-tag { color: rgba(232,115,58,0.9); }
+    .signup-section h2 {
+      font-family: 'Fraunces', serif; font-size: clamp(2rem, 4vw, 3rem);
+      font-weight: 900; color: white; margin-bottom: 1rem;
+    }
+    .signup-section h2 em { color: var(--orange); font-style: italic; }
+    .signup-section p { color: rgba(255,255,255,0.65); font-size: 1rem; margin-bottom: 2.5rem; line-height: 1.7; }
+    .signup-form {
+      display: flex; gap: 0.75rem; max-width: 480px; margin: 0 auto;
+    }
+    .signup-form input {
+      flex: 1; padding: 0.9rem 1.4rem; border-radius: 50px;
+      border: none; font-size: 0.95rem; font-family: 'DM Sans', sans-serif;
+      outline: none; background: rgba(255,255,255,0.12);
+      color: white; border: 1px solid rgba(255,255,255,0.2);
+    }
+    .signup-form input::placeholder { color: rgba(255,255,255,0.45); }
+    .signup-form input:focus { border-color: var(--orange); background: rgba(255,255,255,0.16); }
+    .trust-badges {
+      display: flex; justify-content: center; gap: 2rem;
+      margin-top: 2rem;
+    }
+    .trust-item {
+      display: flex; align-items: center; gap: 0.4rem;
+      font-size: 0.8rem; color: rgba(255,255,255,0.5);
+    }
+    .trust-item span:first-child { color: var(--orange); }
+
+    /* ── FOOTER ── */
+    footer {
+      background: #2A1F17; padding: 3rem 2.5rem 2rem;
+      color: rgba(255,255,255,0.5);
+    }
+    .footer-inner {
+      max-width: 1200px; margin: 0 auto;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 1.5rem;
+    }
+    .footer-logo {
+      font-family: 'Fraunces', serif; font-size: 1.2rem;
+      font-weight: 900; color: white; text-decoration: none;
+    }
+    .footer-logo span { color: var(--orange); }
+    .footer-links { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+    .footer-links a {
+      font-size: 0.85rem; color: rgba(255,255,255,0.45);
+      text-decoration: none; transition: color 0.2s;
+    }
+    .footer-links a:hover { color: white; }
+    .footer-sponsors { width: 100%; padding-top: 1.5rem; margin-top: 0.5rem; border-top: 1px solid rgba(255,255,255,0.06); }
+    .footer-sponsors-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: rgba(255,255,255,0.35); margin-bottom: 0.4rem; }
+    .footer-sponsors-empty { font-size: 0.85rem; color: rgba(255,255,255,0.5); font-weight: 500; }
+    .footer-sponsors-empty a { color: var(--orange); font-weight: 700; text-decoration: none; }
+    .footer-sponsors-empty a:hover { text-decoration: underline; color: white; }
+    .footer-bottom {
+      width: 100%; text-align: center;
+      padding-top: 2rem; border-top: 1px solid rgba(255,255,255,0.06); margin-top: 1rem;
+    }
+    .footer-stat {
+      font-size: 0.82rem; font-weight: 600; color: rgba(255,255,255,0.6);
+      margin-bottom: 0.5rem;
+    }
+    .footer-stat span { color: var(--orange); font-weight: 800; }
+    .footer-copy { font-size: 0.8rem; }
+
+    /* ── MODAL ── */
+    .modal-overlay {
+      position: fixed; inset: 0; z-index: 200;
+      background: rgba(42,31,23,0.6); backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center;
+      padding: 2rem;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: white; border-radius: 24px;
+      padding: 2.5rem; max-width: 440px; width: 100%;
+      box-shadow: 0 24px 64px rgba(42,31,23,0.25);
+      position: relative; animation: modalIn 0.3s ease both;
+    }
+    @keyframes modalIn {
+      from { transform: translateY(20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .modal-close {
+      position: absolute; top: 1.2rem; right: 1.2rem;
+      background: var(--warm); border: none; width: 32px; height: 32px;
+      border-radius: 50%; cursor: pointer; font-size: 1rem;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--brown-mid); transition: background 0.2s;
+    }
+    .modal-close:hover { background: var(--orange); color: white; }
+    .modal h2 {
+      font-family: 'Fraunces', serif; font-size: 1.6rem;
+      font-weight: 900; color: var(--brown); margin-bottom: 0.4rem;
+    }
+    .modal p { font-size: 0.9rem; color: var(--muted); margin-bottom: 1.5rem; }
+    .modal-tabs {
+      display: flex; background: var(--warm); border-radius: 12px;
+      padding: 0.3rem; gap: 0.3rem; margin-bottom: 1.5rem;
+    }
+    .tab-btn {
+      flex: 1; padding: 0.6rem; border-radius: 10px; border: none;
+      font-family: 'DM Sans', sans-serif; font-size: 0.88rem;
+      font-weight: 600; cursor: pointer; transition: all 0.2s;
+      background: transparent; color: var(--muted);
+    }
+    .tab-btn.active { background: white; color: var(--brown); box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    .form-group { margin-bottom: 1rem; }
+    .form-group label {
+      display: block; font-size: 0.82rem; font-weight: 600;
+      color: var(--brown); margin-bottom: 0.4rem;
+    }
+    .form-group input, .form-group select {
+      width: 100%; padding: 0.75rem 1rem; border-radius: 12px;
+      border: 1.5px solid rgba(61,43,31,0.12);
+      font-size: 0.92rem; font-family: 'DM Sans', sans-serif;
+      color: var(--text); background: white; outline: none;
+      transition: border-color 0.2s;
+    }
+    .form-group input:focus, .form-group select:focus {
+      border-color: var(--orange);
+    }
+    .btn-full {
+      width: 100%; padding: 0.9rem; border-radius: 12px;
+      background: var(--orange); color: white; border: none;
+      font-family: 'DM Sans', sans-serif; font-size: 1rem;
+      font-weight: 700; cursor: pointer;
+      transition: background 0.2s, transform 0.15s;
+      margin-top: 0.5rem;
+    }
+    .btn-full:hover { background: var(--orange-deep); transform: translateY(-1px); }
+    .modal-footer-text {
+      text-align: center; font-size: 0.78rem; color: var(--muted); margin-top: 1rem;
+    }
+    .modal-footer-text a { color: var(--orange); text-decoration: none; }
+
+    /* ── ANIMATIONS ── */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 900px) {
+      .hero-inner { grid-template-columns: 1fr; }
+      .hero-visual { display: none; }
+      .how-grid { grid-template-columns: 1fr; }
+      .listings-grid { grid-template-columns: 1fr 1fr; }
+      .map-section-inner { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .signup-form { flex-direction: column; }
+    }
+    @media (max-width: 600px) {
+      .listings-grid { grid-template-columns: 1fr; }
+      nav { padding: 1rem 1.5rem; }
+      .section { padding: 4rem 1.5rem; }
+      .hero { padding: 7rem 1.5rem 3rem; }
+      .hero-stats { flex-wrap: wrap; gap: 1.5rem; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <a href="/" class="nav-logo">
+    <span class="paw">🐾</span>
+    No<span>Hungry</span>Pets
+  </a>
+  <div class="nav-links">
+    <a href="#how">How it works</a>
+    <a href="/listings">Browse listings</a>
+    <a href="/map">Find nearby</a>
+    <a href="/listings" class="nav-bell" id="nav-bell" style="display:none;" title="New listings near you" aria-label="New listings near you">
+      🔔<span class="nav-bell-badge" id="nav-bell-count">0</span>
+    </a>
+    <a href="#" onclick="window.location.href='/post'" class="btn-nav">Post for free</a>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-inner">
+    <div class="hero-content">
+      <div class="hero-badge">🌿 Free to use &nbsp;·&nbsp; All animals welcome</div>
+      <h1>No pet should go <em>hungry</em> in your neighbourhood</h1>
+      <p>Share surplus pet food, supplies and treats with animal owners nearby. Give what you can, take what you need — completely free, always.</p>
+      <div class="hero-ctas">
+        <a href="#" class="btn-primary" onclick="window.location.href='/login'">Create free account</a>
+        <a href="/listings" class="btn-secondary">Browse listings nearby</a>
+      </div>
+      <div class="hero-stats">
+        <div class="stat">
+          <div class="stat-num">Free</div>
+          <div class="stat-label">Always & forever</div>
+        </div>
+        <div class="stat">
+          <div class="stat-num">All 🐾</div>
+          <div class="stat-label">Dogs, cats & more</div>
+        </div>
+        <div class="stat">
+          <div class="stat-num">Local</div>
+          <div class="stat-label">Your neighbourhood</div>
+        </div>
+      </div>
+      <div class="hero-donate">
+        <p style="text-align:center; margin-top:2rem; font-size:0.94rem; color:var(--brown-mid); max-width:480px;">
+          Have larger donations? <a href="#" onclick="openDonationModal()" style="color:var(--orange); text-decoration:underline;">Find local pet food banks & shelters</a> to contribute bigger items.
+        </p>
+      </div>
+    </div>
+
+    <div class="hero-visual">
+      <div class="listing-float listing-float-1">
+        <div class="listing-icon listing-icon-orange">🐕</div>
+        <div>
+          <div class="listing-info-name">Pet food available</div>
+          <div class="listing-info-dist">Near you · Free</div>
+          <div class="listing-info-tag">Dog food</div>
+        </div>
+      </div>
+      <a class="map-card" href="/map" aria-label="View the live map of nearby listings">
+        <div class="map-card-header">
+          <div>
+            <div class="map-card-title">Listings near you</div>
+            <div class="map-card-subtitle">Your area · listings available now</div>
+          </div>
+          <span style="font-size:1.4rem">📍</span>
+        </div>
+        <div class="map-placeholder">
+          <div class="map-overlay-text">
+            <div class="map-pin-demo"><span>🐾</span></div>
+            <p>Listings within 2 miles</p>
+          </div>
+        </div>
+      </a>
+      <div class="listing-float listing-float-2">
+        <div class="listing-icon listing-icon-green">🐈</div>
+        <div>
+          <div class="listing-info-name">Supplies to claim</div>
+          <div class="listing-info-dist">Near you · Free</div>
+          <div class="listing-info-tag">Cat food</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section class="section" id="how">
+  <div class="section-inner">
+    <div class="section-tag">✦ How it works</div>
+    <h2 class="section-title">Simple as a bowl of kibble</h2>
+    <p class="section-sub">Three easy steps to share food with pets in your area — no fees, no fuss, no forms to fill in.</p>
+    <div class="how-grid">
+      <div class="how-card">
+        <div class="how-num">01</div>
+        <span class="how-icon">📝</span>
+        <h3>Create your free account</h3>
+        <p>Sign up in under a minute. Tell us your location and what animals you have — we'll show you the most relevant listings nearby.</p>
+      </div>
+      <div class="how-card">
+        <div class="how-num">02</div>
+        <span class="how-icon">📦</span>
+        <h3>Post what you have to give</h3>
+        <p>Got leftover kibble, unopened tins or unused supplies? Post a listing in seconds — add a photo, a description and your location.</p>
+      </div>
+      <div class="how-card">
+        <div class="how-num">03</div>
+        <span class="how-icon">🤝</span>
+        <h3>Connect &amp; collect nearby</h3>
+        <p>Browse listings near you, claim what your pet needs, and message the owner directly to arrange a doorstep pickup.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- LISTINGS -->
+<section class="section listings-section" id="listings">
+  <div class="section-inner">
+    <div class="section-tag">✦ Recent listings</div>
+    <h2 class="section-title">What's available near you</h2>
+    <p class="section-sub">Fresh listings posted daily by pet owners in your area. Everything is completely free to claim.</p>
+    <div class="listings-grid" id="recent-listings-grid">
+      <div style="grid-column: 1/-1; text-align:center; padding: 3rem 0; color:var(--muted)">
+        Loading recent listings...
+      </div>
+    </div>
+    <div style="text-align:center; margin-top:2.5rem">
+      <a href="/listings" class="btn-secondary">View all listings →</a>
+    </div>
+  </div>
+</section>
+
+<!-- MAP SECTION -->
+<section class="map-section" id="map">
+  <div class="map-section-inner">
+    <div>
+      <div class="location-search">
+        <input type="text" id="home-map-location-input" aria-label="Your postcode or town"
+          placeholder="e.g. DE14 1AA or Burton upon Trent"/>
+        <button type="button" id="home-map-search-btn">🔍 Find nearby</button>
+      </div>
+      <div id="leaflet-map" style="height:420px; border-radius:24px; box-shadow: var(--card-shadow); border: 1px solid rgba(61,43,31,0.10); overflow:hidden; z-index:0;"></div>
+    </div>
+
+    <div class="map-features">
+      <div class="section-tag">✦ Find nearby</div>
+      <h2>See what's available on the map</h2>
+      <p>Our hyperlocal map shows every listing within walking distance. Filter by animal type, distance and what you need most.</p>
+      <div class="feature-list">
+        <div class="feature-item">
+          <div class="feature-icon">📍</div>
+          <div>
+            <h4>Location-based matching</h4>
+            <p>Only see listings within your chosen radius — no scrolling through posts from the other side of the country.</p>
+          </div>
+        </div>
+        <div class="feature-item">
+          <div class="feature-icon">🔔</div>
+          <div>
+            <h4>Real listings, real people</h4>
+            <p>Every pin on the map is a real listing posted by a pet owner in your area — updated live as new items are shared.</p>
+          </div>
+        </div>
+        <div class="feature-item">
+          <div class="feature-icon">🤝</div>
+          <div>
+            <h4>Claim in one click</h4>
+            <p>See something your pet needs? Claim it instantly and message the owner directly to arrange collection.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SIGNUP SECTION -->
+<section class="signup-section" id="signup">
+  <div class="signup-inner">
+    <div class="section-tag">✦ Join the community</div>
+    <h2>Be part of something <em>good</em></h2>
+    <p>Join pet owners helping each other out. It's free, it's local, and every bowl filled is a pet that didn't go hungry today.</p>
+    <div class="signup-form">
+      <input type="email" id="hero-signup-email" placeholder="Your email address..." />
+      <button class="btn-primary" onclick="startSignup()">Get started free</button>
+    </div>
+    <div class="trust-badges">
+      <div class="trust-item"><span>✓</span> Free forever</div>
+      <div class="trust-item"><span>✓</span> No spam</div>
+      <div class="trust-item"><span>✓</span> All animals welcome</div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-inner">
+    <a href="/" class="footer-logo">🐾 No<span>Hungry</span>Pets</a>
+    <div class="footer-links">
+      <a href="/about">About</a>
+      <a href="#how">How it works</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/contact">Contact</a>
+      <a href="https://www.facebook.com/nohungrypets" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:0.4rem"><svg width="15" height="15" viewBox="0 0 24 24" fill="#1877F2" aria-hidden="true"><path d="M22.675 0h-21.35c-.732 0-1.325.593-1.325 1.325v21.351c0 .731.593 1.324 1.325 1.324h11.495v-9.294h-3.128v-3.622h3.128v-2.671c0-3.1 1.893-4.788 4.659-4.788 1.325 0 2.463.099 2.795.143v3.24l-1.918.001c-1.504 0-1.795.715-1.795 1.763v2.313h3.587l-.467 3.622h-3.12v9.293h6.116c.73 0 1.323-.593 1.323-1.324v-21.35c0-.732-.593-1.325-1.325-1.325z"/></svg>Follow us</a>
+      <a href="https://www.paypal.me/nohungrypetsuk" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
+    </div>
+    <div class="footer-sponsors">
+      <div class="footer-sponsors-label">Sponsors</div>
+      <div class="footer-sponsors-empty">Reserved for local pet shops &amp; councils supporting NoHungryPets — <a href="/contact">get in touch</a> if that's you.</div>
+    </div>
+    <div class="footer-bottom">
+      <div class="footer-stat" id="footer-stat" style="display:none;">🐾 <span id="footer-stat-num">0</span> food items shared so far</div>
+      <div class="footer-copy">© 2026 NoHungryPets.co.uk · Helping pets eat, one bowl at a time 🐾</div>
+    </div>
+  </div>
+</footer>
+
+<!-- MODAL: Sign Up / Log In / Post -->
+<div class="modal-overlay" id="modal" onclick="closeModalOutside(event)">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h2 id="modal-title">Join NoHungryPets</h2>
+    <p id="modal-sub">Create your free account in seconds.</p>
+    <div class="modal-tabs" id="modal-tabs">
+      <button class="tab-btn active" onclick="switchTab('register', this)">Sign up</button>
+      <button class="tab-btn" onclick="switchTab('login', this)">Log in</button>
+    </div>
+    <div id="form-register">
+      <div class="form-group">
+        <label>Your name</label>
+        <input type="text" placeholder="e.g. Sarah"/>
+      </div>
+      <div class="form-group">
+        <label>Email address</label>
+        <input type="email" placeholder="you@example.com"/>
+      </div>
+      <div class="form-group">
+        <label>Postcode (to find listings near you)</label>
+        <input type="text" placeholder="e.g. DE14 1AA"/>
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" placeholder="Choose a password"/>
+      </div>
+      <button class="btn-full">Create free account 🐾</button>
+      <p class="modal-footer-text">Already have an account? <a href="#" onclick="switchTabByName('login')">Log in</a></p>
+    </div>
+    <div id="form-login" style="display:none">
+      <div class="form-group">
+        <label>Email address</label>
+        <input type="email" placeholder="you@example.com"/>
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" placeholder="Your password"/>
+      </div>
+      <button class="btn-full">Log in</button>
+      <p class="modal-footer-text">Don't have an account? <a href="#" onclick="switchTabByName('register')">Sign up free</a></p>
+    </div>
+    <div id="form-post" style="display:none">
+      <div class="form-group">
+        <label>What are you sharing?</label>
+        <input type="text" placeholder="e.g. Whiskas tuna pouches x12"/>
+      </div>
+      <div class="form-group">
+        <label>Animal type</label>
+        <select>
+          <option>🐕 Dog</option>
+          <option>🐈 Cat</option>
+          <option>🐇 Rabbit</option>
+          <option>🐹 Small pets</option>
+          <option>🐦 Bird</option>
+          <option>🦎 Reptile</option>
+          <option>🐟 Fish</option>
+          <option>🐴 Horse</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Your postcode</label>
+        <input type="text" placeholder="e.g. DE14 1AA"/>
+      </div>
+      <div class="form-group">
+        <label>Any extra details?</label>
+        <input type="text" placeholder="e.g. Unopened bag, best before Jan 2027"/>
+      </div>
+      <button class="btn-full">Post listing for free 🐾</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: Donation Centers -->
+<div class="modal-overlay" id="donationModal" onclick="closeDonationModalOutside(event)">
+  <div class="modal" style="max-width: 500px;">
+    <button class="modal-close" onclick="closeDonationModal()">✕</button>
+    <h2>🐾 Find Local Pet Food Banks</h2>
+    <p>Enter your postcode or town to find animal shelters and pet food banks nearby.</p>
+    <div class="form-group">
+      <label>Your postcode or town</label>
+      <input type="text" id="donation-search-input" placeholder="e.g. DE14 1AA or Burton upon Trent"
+        onkeydown="if(event.key==='Enter') searchDonationCenters()"/>
+    </div>
+    <div style="margin-bottom:1.5rem">
+      <button class="btn-full" onclick="searchDonationCenters()" style="margin-top:0">🔍 Find nearby</button>
+    </div>
+    <div id="donation-results"></div>
+  </div>
+</div>
+
+<script>
+  function openModal(type) {
+    event && event.preventDefault();
+    const modal = document.getElementById('modal');
+    const title = document.getElementById('modal-title');
+    const sub = document.getElementById('modal-sub');
+    const tabs = document.getElementById('modal-tabs');
+    document.getElementById('form-register').style.display = 'none';
+    document.getElementById('form-login').style.display = 'none';
+    document.getElementById('form-post').style.display = 'none';
+
+    if (type === 'post') {
+      title.textContent = 'Post a free listing';
+      sub.textContent = 'Share pet food or supplies with your neighbours.';
+      tabs.style.display = 'none';
+      document.getElementById('form-post').style.display = 'block';
+    } else if (type === 'login') {
+      title.textContent = 'Welcome back';
+      sub.textContent = 'Log in to your NoHungryPets account.';
+      tabs.style.display = 'flex';
+      document.getElementById('form-login').style.display = 'block';
+      document.querySelectorAll('.tab-btn').forEach((b,i) => b.classList.toggle('active', i===1));
+    } else {
+      title.textContent = 'Join NoHungryPets';
+      sub.textContent = 'Create your free account in seconds.';
+      tabs.style.display = 'flex';
+      document.getElementById('form-register').style.display = 'block';
+      document.querySelectorAll('.tab-btn').forEach((b,i) => b.classList.toggle('active', i===0));
+    }
+    modal.classList.add('open');
+  }
+
+  function closeModal() {
+    document.getElementById('modal').classList.remove('open');
+  }
+
+  function closeModalOutside(e) {
+    if (e.target === document.getElementById('modal')) closeModal();
+  }
+
+  function switchTab(type, btn) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('form-register').style.display = type === 'register' ? 'block' : 'none';
+    document.getElementById('form-login').style.display = type === 'login' ? 'block' : 'none';
+  }
+
+  function switchTabByName(type) {
+    event && event.preventDefault();
+    const tabs = document.querySelectorAll('.tab-btn');
+    tabs.forEach((b,i) => b.classList.toggle('active', (type==='register' && i===0)||(type==='login' && i===1)));
+    document.getElementById('form-register').style.display = type === 'register' ? 'block' : 'none';
+    document.getElementById('form-login').style.display = type === 'login' ? 'block' : 'none';
+  }
+
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeModal(); closeDonationModal(); } });
+
+  function openDonationModal() {
+    document.getElementById('donationModal').classList.add('open');
+    document.getElementById('donation-results').innerHTML = '';
+    document.getElementById('donation-search-input').value = '';
+  }
+
+  function closeDonationModal() {
+    document.getElementById('donationModal').classList.remove('open');
+  }
+
+  function closeDonationModalOutside(e) {
+    if (e.target === document.getElementById('donationModal')) closeDonationModal();
+  }
+
+  function searchDonationCenters() {
+    const input = document.getElementById('donation-search-input').value.trim();
+    if (!input) {
+      document.getElementById('donation-results').innerHTML =
+        '<p style="color:var(--orange);font-size:0.85rem">Please enter a postcode or town.</p>';
+      return;
+    }
+    // Documented Google Maps "search action" URL (api=1) rather than the
+    // undocumented /maps/search/<path text> form - avoids mixing literal
+    // "+" characters with encodeURIComponent's %20 in the same segment.
+    const mapsSearch = (query) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+    // The typed text is shown in the labels below, so escape it for HTML
+    // (CodeQL js/xss-through-dom). The map URLs use encodeURIComponent instead.
+    const safeInput = escapeHtml(input);
+    document.getElementById('donation-results').innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:0.75rem">
+        <a href="${mapsSearch(`pet food bank near ${input}`)}"
+          target="_blank" rel="noopener noreferrer"
+          style="display:flex;align-items:center;gap:1rem;padding:1rem;background:var(--cream);border-radius:12px;text-decoration:none"
+          onmouseover="this.style.background='var(--warm)'" onmouseout="this.style.background='var(--cream)'">
+          <div style="font-size:1.5rem">🗺️</div>
+          <div>
+            <div style="font-weight:700;color:var(--brown);font-size:0.9rem">Pet food banks near ${safeInput}</div>
+            <div style="font-size:0.78rem;color:var(--muted)">Search on Google Maps →</div>
+          </div>
+        </a>
+        <a href="${mapsSearch(`animal shelter near ${input}`)}"
+          target="_blank" rel="noopener noreferrer"
+          style="display:flex;align-items:center;gap:1rem;padding:1rem;background:var(--cream);border-radius:12px;text-decoration:none"
+          onmouseover="this.style.background='var(--warm)'" onmouseout="this.style.background='var(--cream)'">
+          <div style="font-size:1.5rem">🏠</div>
+          <div>
+            <div style="font-weight:700;color:var(--brown);font-size:0.9rem">Animal shelters near ${safeInput}</div>
+            <div style="font-size:0.78rem;color:var(--muted)">Search on Google Maps →</div>
+          </div>
+        </a>
+        <a href="${mapsSearch(`RSPCA near ${input}`)}"
+          target="_blank" rel="noopener noreferrer"
+          style="display:flex;align-items:center;gap:1rem;padding:1rem;background:var(--cream);border-radius:12px;text-decoration:none"
+          onmouseover="this.style.background='var(--warm)'" onmouseout="this.style.background='var(--cream)'">
+          <div style="font-size:1.5rem">🐾</div>
+          <div>
+            <div style="font-weight:700;color:var(--brown);font-size:0.9rem">RSPCA near ${safeInput}</div>
+            <div style="font-size:0.78rem;color:var(--muted)">Search on Google Maps →</div>
+          </div>
+        </a>
+        <a href="https://www.pdsa.org.uk/near-me"
+          target="_blank" rel="noopener noreferrer"
+          style="display:flex;align-items:center;gap:1rem;padding:1rem;background:var(--cream);border-radius:12px;text-decoration:none"
+          onmouseover="this.style.background='var(--warm)'" onmouseout="this.style.background='var(--cream)'">
+          <div style="font-size:1.5rem">🏥</div>
+          <div>
+            <div style="font-weight:700;color:var(--brown);font-size:0.9rem">PDSA Pet Hospitals</div>
+            <div style="font-size:0.78rem;color:var(--muted)">Find your nearest PDSA →</div>
+          </div>
+        </a>
+      </div>
+    `;
+  }
+</script>
+
+<!-- Firebase SDKs -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-analytics-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/main.js"></script>
+<script src="js/messaging.js"></script>
+
+<script>
+  const animalEmojis = {
+    'Dog':'🐕','Cat':'🐈','Rabbit':'🐇',
+    'Small pets':'🐹','Bird':'🐦','Reptile':'🦎',
+    'Fish':'🐟','Horse':'🐴','Farm animal':'🐄'
+  };
+
+  // Show only the first name publicly, even if a full name was saved.
+  function firstName(full) {
+    return typeof full === 'string' && full.trim() ? full.trim().split(/\s+/)[0] : '';
+  }
+
+  // Escape user-supplied values before injecting into innerHTML (prevents XSS).
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function formatTimeAgo(timestamp) {
+    if (!timestamp) return 'Just now';
+    const seconds = Math.floor((new Date() - timestamp.toDate()) / 1000);
+    let interval = seconds / 86400;
+    if (interval > 1) return Math.floor(interval) + " days ago";
+    interval = seconds / 3600;
+    if (interval > 1) return Math.floor(interval) + " hrs ago";
+    interval = seconds / 60;
+    if (interval > 1) return Math.floor(interval) + " mins ago";
+    return "Just now";
+  }
+
+  async function loadRecentListings() {
+    const grid = document.getElementById('recent-listings-grid');
+    try {
+      const snap = await db.collection('listings')
+        .where('status', 'in', ['available', 'claimed'])
+        .get();
+
+      if (snap.empty) {
+        grid.innerHTML = '<div style="grid-column: 1/-1; text-align:center; padding: 3rem 0; color:var(--muted)">No listings available right now. Be the first to post!</div>';
+        return;
+      }
+      const docs = snap.docs.sort((a, b) => {
+        // Available first (they're the ones you can actually claim), then
+        // claimed to fill any gaps; within each group, newest first.
+        const sa = a.data().status === 'available' ? 0 : 1;
+        const sb = b.data().status === 'available' ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+        const ta = a.data().createdAt ? a.data().createdAt.toMillis() : 0;
+        const tb = b.data().createdAt ? b.data().createdAt.toMillis() : 0;
+        return tb - ta;
+      }).slice(0, 3);
+
+      grid.innerHTML = docs.map((docSnap, i) => {
+        const l = docSnap.data();
+        const bgClass = `listing-card-img-${(i % 3) + 1}`;
+        const avColors = ['var(--orange)', 'var(--green)', 'var(--brown-mid)'];
+        const avColor = avColors[i % 3];
+
+        let imgContent = '';
+        if (l.imageUrls && l.imageUrls.length > 0) {
+          imgContent = `<img src="${escapeHtml(l.imageUrls[0])}" style="width:100%;height:100%;object-fit:cover;">`;
+        } else {
+          const primaryAnimal = l.animals && l.animals.length > 0 ? l.animals[0] : null;
+          imgContent = animalEmojis[primaryAnimal] || '📦';
+        }
+
+        const animalTags = l.animals ? l.animals.map(a => `<span class="animal-tag">${escapeHtml(a)}</span>`).join('') : '';
+
+        const isClaimed = l.status === 'claimed';
+        const badge = isClaimed
+          ? '<span class="listing-badge" style="background:var(--brown-mid)">Claimed</span>'
+          : '<span class="listing-badge">Available</span>';
+        const claimBtn = isClaimed
+          ? '<button class="btn-claim" disabled style="opacity:0.55;cursor:default">✓ Claimed</button>'
+          : '<button class="btn-claim" onclick="window.location.href=\'/listings\'">Claim →</button>';
+
+        return `
+          <div class="listing-card">
+            <div class="listing-card-img ${bgClass}">
+              ${imgContent}
+              ${badge}
+            </div>
+            <div class="listing-card-body">
+              <h4>${escapeHtml(l.itemName || 'Untitled item')}</h4>
+              <div class="listing-meta">
+                <span>📍 ${escapeHtml(getOutwardCode(l.postcode) || 'Nearby')}</span>
+                <span>🕐 ${formatTimeAgo(l.createdAt)}</span>
+              </div>
+              <div class="listing-animals">${animalTags}</div>
+            </div>
+            <div class="listing-card-footer">
+              <div class="user-info">
+                <div class="user-avatar" style="background:${avColor}">${l.posterName ? escapeHtml(l.posterName.trim().charAt(0).toUpperCase()) : '?'}</div>
+                <span class="user-name">${escapeHtml(firstName(l.posterName) || 'Member')}</span>
+              </div>
+              ${claimBtn}
+            </div>
+          </div>
+        `;
+      }).join('');
+    } catch (e) {
+      console.error(e);
+      grid.innerHTML = '<div style="grid-column: 1/-1; text-align:center; padding: 3rem 0; color:var(--muted)">Error loading recent listings.</div>';
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', async () => {
+  await new Promise(resolve => {
+    const check = setInterval(() => {
+      if (window.db) { clearInterval(check); resolve(); }
+    }, 100);
+    setTimeout(() => { clearInterval(check); resolve(); }, 5000);
+  });
+  loadRecentListings();
+  initNearbyListingsBadge();
+  loadSharedCounter();
+});
+
+  // ── HERO SIGNUP CTA ───────────────────────────────────────
+  // Carries whatever the visitor typed here through to the signup form on
+  // /login instead of discarding it - avoids making them retype their email.
+  function startSignup() {
+    const email = document.getElementById('hero-signup-email').value.trim();
+    window.location.href = email ? `/login?email=${encodeURIComponent(email)}` : '/login';
+  }
+
+  // ── PUBLIC "FOOD ITEMS SHARED" COUNTER ───────────────────
+  // Reads the public stats/global.totalListings vanity counter and reveals
+  // the footer line. Fails silently (stays hidden) if Firestore is
+  // unreachable or the field is missing — consistent with other pages.
+  async function loadSharedCounter() {
+    try {
+      const snap = await db.collection('stats').doc('global').get();
+      if (!snap.exists) return;
+      const total = snap.data().totalListings;
+      if (typeof total !== 'number' || total <= 0) return;
+      document.getElementById('footer-stat-num').textContent = total.toLocaleString();
+      document.getElementById('footer-stat').style.display = '';
+    } catch (err) {
+      console.error('Error loading shared counter:', err);
+    }
+  }
+
+  // ── NEARBY LISTINGS NOTIFICATION ─────────────────────────
+  function initNearbyListingsBadge() {
+    onAuthChange(async user => {
+      const bell = document.getElementById('nav-bell');
+      if (!bell) return;
+      if (!user) { bell.style.display = 'none'; return; }
+
+      let profile = null;
+      try {
+        profile = await getUserProfile(user.uid);
+      } catch (err) {
+        console.error('Error loading profile for nearby badge:', err);
+      }
+      if (!profile || !profile.postcode) { bell.style.display = 'none'; return; }
+
+      const outward = getOutwardCode(profile.postcode);
+      // Fall back to account-creation time if the user has never checked before.
+      let sinceMillis = 0;
+      if (profile.lastSeenListingsAt && profile.lastSeenListingsAt.toMillis) {
+        sinceMillis = profile.lastSeenListingsAt.toMillis();
+      } else if (profile.createdAt && profile.createdAt.toMillis) {
+        sinceMillis = profile.createdAt.toMillis();
+      }
+
+      const count = await countNearbyNewListings({
+        db, uid: user.uid, postcode: profile.postcode, sinceMillis
+      });
+
+      if (count > 0) {
+        document.getElementById('nav-bell-count').textContent = count > 99 ? '99+' : count;
+        bell.title = `${count} new listing${count === 1 ? '' : 's'} near you`;
+        bell.style.display = 'inline-flex';
+        bell.onclick = async (e) => {
+          e.preventDefault();
+          await updateLastSeenListings(user.uid);
+          window.location.href = `/listings?postcode=${encodeURIComponent(outward)}`;
+        };
+      } else {
+        bell.style.display = 'none';
+      }
+    });
+  }
+</script>
+
+<script
+  src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+  crossorigin=""
+></script>
+<script>
+(async function () {
+  const el = document.getElementById('leaflet-map');
+  if (!el || !window.L) return;
+
+  const map = L.map('leaflet-map', { scrollWheelZoom: false }).setView([52.5, -1.5], 7);
+
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  async function geocodePostcode(postcode) {
+    if (!postcode) return null;
+    try {
+      const res = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(postcode)}`);
+      const data = await res.json();
+      if (data.status === 200 && data.result) {
+        return { lat: data.result.latitude, lng: data.result.longitude };
+      }
+    } catch (e) {}
+    // Fallback: fuzzy partial-postcode lookup (e.g. "SW1A" or "DE14").
+    // Note: /postcodes?q= only ever matches postcode-shaped input, never
+    // town/place names - that's what the /places?q= fallback below is for.
+    try {
+      const res = await fetch(`https://api.postcodes.io/postcodes?q=${encodeURIComponent(postcode)}&limit=1`);
+      const data = await res.json();
+      if (data.status === 200 && data.result && data.result.length) {
+        return { lat: data.result[0].latitude, lng: data.result[0].longitude };
+      }
+    } catch (e) {}
+    // Fallback: town/place name lookup (e.g. "Reading", "Burton upon Trent").
+    try {
+      const res = await fetch(`https://api.postcodes.io/places?q=${encodeURIComponent(postcode)}&limit=1`);
+      const data = await res.json();
+      if (data.status === 200 && data.result && data.result.length) {
+        return { lat: data.result[0].latitude, lng: data.result[0].longitude };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  // ── POSTCODE/TOWN SEARCH ──────────────────────────────
+  // Independent of the listings-loading logic below (which can fail/return
+  // early on a Firestore error) - search only needs the map and the
+  // geocoder, so it's wired up before anything that could short-circuit.
+  // Just recenters this preview map - the full distance-sorted list of
+  // nearby listings lives on /map, not duplicated here.
+  const searchInput = document.getElementById('home-map-location-input');
+  const searchBtn = document.getElementById('home-map-search-btn');
+  async function searchLocation(query) {
+    const q = (query || '').trim();
+    if (!q) return;
+    const coords = await geocodePostcode(q);
+    if (coords) map.setView([coords.lat, coords.lng], 12, { animate: true });
+  }
+  if (searchBtn && searchInput) {
+    searchBtn.addEventListener('click', () => searchLocation(searchInput.value));
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') searchLocation(searchInput.value);
+    });
+  }
+
+  // Wait for Firebase db to be ready
+  await new Promise(resolve => {
+    const check = setInterval(() => {
+      if (window.db) { clearInterval(check); resolve(); }
+    }, 100);
+    setTimeout(() => { clearInterval(check); resolve(); }, 5000);
+  });
+
+  let snapshot;
+  try {
+    // Available + claimed (claimed shown greyed); archived is hidden.
+    snapshot = await db.collection('listings')
+      .where('status', 'in', ['available', 'claimed'])
+      .get();
+  } catch (e) { return; }
+
+  if (snapshot.empty) return;
+
+  const markers = [];
+  const promises = snapshot.docs.map(async (doc) => {
+    const d = doc.data();
+    // Only ever plot the postcode DISTRICT (outward code), never the full
+    // postcode — the pin is an approximate area, not a home address.
+    const area = getOutwardCode(d.postcode);
+    if (!area) return;
+    const base = await geocodeOutcode(area);
+    if (!base) return;
+    // Offset each listing so same-district listings don't stack on one point.
+    const coords = jitterCoords(base.lat, base.lng, doc.id);
+
+    const claimed = d.status === 'claimed';
+    const color = claimed ? '#9A8578' : '#E8733A';
+    const animal = d.animals && d.animals.length ? d.animals[0] : 'Pet';
+    const image = d.imageUrls && d.imageUrls.length
+      ? `<img src="${escapeHtml(d.imageUrls[0])}" style="width:100%;height:80px;object-fit:cover;border-radius:8px;margin-bottom:8px">`
+      : '';
+
+    const html = `
+      <div style="min-width:200px;font-family:'DM Sans',sans-serif">
+        ${image}
+        <div style="font-weight:900;color:#3D2B1F;font-size:0.95rem">${escapeHtml(d.itemName || 'Item')}${claimed ? ' <span style="color:#9A8578;font-weight:700">· Claimed</span>' : ''}</div>
+        <div style="margin-top:4px;color:#7A5C4A;font-size:0.8rem;font-weight:600">${escapeHtml(animal)} · ${escapeHtml(area)} · Free</div>
+        <div style="margin-top:10px">
+          <a href="/listings" style="color:#E8733A;font-weight:900;text-decoration:none;font-size:0.85rem">View listings →</a>
+        </div>
+      </div>
+    `;
+    // A soft circle signals "approximate area"; the pin makes it clickable.
+    L.circle([coords.lat, coords.lng], {
+      radius: 600, color, weight: 1, fillColor: color, fillOpacity: 0.12
+    }).addTo(map);
+    L.marker([coords.lat, coords.lng], { opacity: claimed ? 0.55 : 1 })
+      .addTo(map).bindPopup(html);
+    markers.push([coords.lat, coords.lng]);
+  });
+
+  await Promise.all(promises);
+
+  if (markers.length === 1) {
+    map.setView(markers[0], 12);
+  } else if (markers.length > 1) {
+    map.fitBounds(L.latLngBounds(markers).pad(0.25));
+  }
+})();
+</script>
+
+<script>
+  // Keep on-page section links (e.g. "How it works" -> #how) working as a
+  // smooth scroll, but without leaving a "#section" hash in the address bar.
+  (function () {
+    function stripHash() {
+      if (window.history && history.replaceState) {
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+    }
+
+    // In-page clicks (nav/footer on the homepage itself).
+    document.addEventListener('click', function (e) {
+      var link = e.target.closest('a[href^="#"]');
+      if (!link) return;
+      var href = link.getAttribute('href');
+      if (href === '#' || href.length < 2) return; // "#" placeholders have their own onclick
+      var target = document.getElementById(href.slice(1));
+      if (!target) return; // not an in-page anchor on this page
+      e.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    // Arrivals from another page via "/#how": scroll to the section, then
+    // clean the hash out of the URL.
+    if (location.hash.length > 1) {
+      var incoming = document.getElementById(location.hash.slice(1));
+      if (incoming) {
+        window.addEventListener('load', function () {
+          incoming.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          setTimeout(stripHash, 400);
+        });
+      }
+    }
+  })();
+</script>
+</body>
+</html>
