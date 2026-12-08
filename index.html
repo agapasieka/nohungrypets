@@ -89,15 +89,16 @@
   #how .panel { --p-h: 320px; }
   @media (max-width: 639px) { #how .panel { --p-h: 200px; } }
   .menu-card .panel { --p-h: 200px; }
+  /* footer links at full ink on the dark footer (4.5:1 at 390) */
+  #contact .footer__col a { color: var(--p-inv-ink); }
   /* the food bank finder inside its FAQ answer */
   .foodbank { display: grid; gap: var(--s-2); margin-top: var(--s-3); }
-  .foodbank label { font-size: 14px; }
   .foodbank__row { display: flex; gap: var(--s-3); }
-  .foodbank__row input { flex: 1; min-width: 0; height: 44px; padding: 0 var(--s-4); font: inherit; font-size: 16px; color: var(--ink); background: var(--g-main, #fff); border: 1px solid var(--line); border-radius: var(--r-sm); }
+  .foodbank__row > input { flex: 1; min-width: 0; }
   .foodbank__error { color: var(--p-accent); font-size: 14px; margin: 0; }
   .foodbank__results { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-2); }
   .foodbank__results:empty { display: none; }
-  @media (max-width: 639px) { .foodbank__row { flex-direction: column; } }
+  @media (max-width: 639px) { .foodbank__row { flex-direction: column; } .foodbank__row > input { flex: none; } }
   /* the phone: the rules photograph keeps a 4:3 frame under the two lists, in the section's two screens */
   @media (max-width: 639px) { #rules .frame--fill { height: auto; flex: none; --ratio: 100%; } #questions .frame--photo { --ratio: 100% !important; } }
   /* the tablet: the steps and the questions stack into two screens (layout-v4.md, the tablet) */
@@ -396,8 +397,8 @@
           <div class="faq__item"><h3>Can I rehome a pet here?</h3><p>No. Live animals can&rsquo;t be listed.</p></div>
           <div class="faq__item"><h3>I have a lot of pet food. Where can it go?</h3><p>A local pet food bank or shelter. Search for ones near you:</p>
             <form class="foodbank" id="foodbank-form" role="search" novalidate>
-              <label for="foodbank-q">Postcode or town</label>
-              <div class="foodbank__row"><input id="foodbank-q" name="q" type="text" autocomplete="postal-code" required><button class="btn btn--secondary" type="submit">Find food banks</button></div>
+              <div class="field"><label for="foodbank-q">Postcode or town</label>
+              <div class="foodbank__row"><input id="foodbank-q" name="q" type="text" autocomplete="postal-code" required aria-describedby="foodbank-err"><button class="btn btn--secondary" type="submit">Find food banks</button></div></div>
               <p class="foodbank__error" id="foodbank-err" hidden>Write a postcode or town, like DE14 or Burton upon Trent.</p>
               <ul class="foodbank__results" id="foodbank-results" aria-live="polite"></ul>
             </form></div>
