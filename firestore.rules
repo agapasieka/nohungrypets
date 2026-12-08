@@ -59,6 +59,11 @@ service cloud.firestore {
       // Owners can edit their own listing. Anyone else signed in may only
       // claim it: available -> claimed, stamped with the server's time, and
       // nothing else - so an already-claimed listing can't be re-claimed.
+      // The claim must be written in the same commit as the claimer's
+      // private claimLimits/{uid} record (below), which is what enforces the
+      // limit of 2 claims per 7 days. The claimer's uid is deliberately NOT
+      // stored on the listing: listings are public, and it would expose who
+      // claimed what.
       allow update: if request.auth != null
                     && (
                       request.auth.uid == resource.data.userId
@@ -66,8 +71,53 @@ service cloud.firestore {
                             .hasOnly(['status', 'claimedAt'])
                           && resource.data.status == 'available'
                           && request.resource.data.status == 'claimed'
-                          && request.resource.data.claimedAt == request.time)
+                          && request.resource.data.claimedAt == request.time
+                          && existsAfter(/databases/$(database)/documents/claimLimits/$(request.auth.uid))
+                          && getAfter(/databases/$(database)/documents/claimLimits/$(request.auth.uid)).data.lastClaimAt == request.time
+                          && getAfter(/databases/$(database)/documents/claimLimits/$(request.auth.uid)).data.lastListingId == listingId)
                     );
+    }
+
+    // Claim limit: at most 2 claims per person in a 7-day window.
+    // windowStart is the time of the first claim in the current window; the
+    // window restarts with the first claim made 7 or more days later. Every
+    // write must be part of a real claim (the listing it names is claimed by
+    // this user in the same commit), so the record can't be reset, deleted or
+    // pre-filled. Readable by its owner (to show when they can claim again)
+    // and by admins.
+    match /claimLimits/{uid} {
+      // The listing it names goes from available to claimed in this commit.
+      function claimIsInSameCommit() {
+        return get(/databases/$(database)/documents/listings/$(request.resource.data.lastListingId)).data.status == 'available'
+               && getAfter(/databases/$(database)/documents/listings/$(request.resource.data.lastListingId)).data.status == 'claimed'
+               && getAfter(/databases/$(database)/documents/listings/$(request.resource.data.lastListingId)).data.claimedAt == request.time;
+      }
+      function validShape() {
+        return request.resource.data.keys().hasOnly(['windowStart', 'count', 'lastClaimAt', 'lastListingId'])
+               && request.resource.data.lastClaimAt == request.time
+               && request.resource.data.lastListingId is string;
+      }
+      allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow create: if request.auth != null && request.auth.uid == uid
+                    && validShape()
+                    && request.resource.data.windowStart == request.time
+                    && request.resource.data.count == 1
+                    && claimIsInSameCommit();
+      allow update: if request.auth != null && request.auth.uid == uid
+                    && validShape()
+                    && claimIsInSameCommit()
+                    && (
+                      // a new window: the old one is over
+                      (request.time >= resource.data.windowStart + duration.value(7, 'd')
+                        && request.resource.data.windowStart == request.time
+                        && request.resource.data.count == 1)
+                      // the same window: one more claim, never past 2
+                      || (request.time < resource.data.windowStart + duration.value(7, 'd')
+                        && request.resource.data.windowStart == resource.data.windowStart
+                        && request.resource.data.count == resource.data.count + 1
+                        && request.resource.data.count <= 2)
+                    );
+      // no delete rule: the record can't be cleared to reset the limit
     }
 
     // Global platform stats - denormalised vanity counters.
