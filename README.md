@@ -35,8 +35,8 @@ To avoid the need for a credit card in Firebase, the platform uses **Cloudinary*
 ### Auto-Archiving
 To keep the database clean, listings support an auto-archiving flow:
 - When an item is taken, the owner marks it as **"Claimed"**.
-- This applies a badge to the listing but leaves it visible for 24 hours.
-- When the owner visits their Profile page, the app quietly checks all of their claimed listings in the background. If any have been claimed for more than 24 hours, the app auto-archives them to save space. (Note: Due to Cloudinary security limits, the images are kept in Cloudinary, but the tiny compressed files will take years to reach the 25 GB limit).
+- This applies a badge to the listing but leaves it visible for 14 days.
+- When the owner visits their Profile page, the app quietly checks all of their claimed listings in the background. If any have been claimed for more than 14 days, the app auto-archives them to save space. (Note: Due to Cloudinary security limits, the images are kept in Cloudinary, but the tiny compressed files will take years to reach the 25 GB limit).
 
 ## Admin dashboard
 
