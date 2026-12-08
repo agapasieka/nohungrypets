@@ -773,12 +773,12 @@
             statusText = 'Archived';
           } else if (data.status === 'claimed') {
             statusColor = 'var(--orange)';
-            statusText = 'Claimed (Auto-archives in 24h)';
+            statusText = 'Claimed (Auto-archives after 14 days)';
             if (data.claimedAt) {
               const claimedTime = data.claimedAt.toDate().getTime();
               const now = Date.now();
-              const hours24 = 24 * 60 * 60 * 1000;
-              if (now - claimedTime > hours24) {
+              const claimedKeepMs = 14 * 24 * 60 * 60 * 1000;   // claimed listings stay up for 14 days
+              if (now - claimedTime > claimedKeepMs) {
                 autoArchiveListing(doc.id, data.imageUrls);
                 statusColor = 'var(--muted)';
                 statusText = 'Archived';
@@ -903,7 +903,7 @@
   
   // ── MARK AS CLAIMED ────────────────────────────────────
   async function markClaimed(id, btn) {
-    if (!confirm('Mark this listing as claimed? It will be hidden from the map and auto-archived in 24 hours.')) return;
+    if (!confirm('Mark this listing as claimed? It will be hidden from the map and auto-archived after 14 days.')) return;
     btn.disabled = true;
     btn.textContent = 'Updating...';
     try {
@@ -938,7 +938,7 @@
       }
       const span = btn.parentElement.previousElementSibling.querySelector('.status-span');
       span.style.color = 'var(--orange)';
-      span.textContent = 'Claimed (Auto-archives in 24h)';
+      span.textContent = 'Claimed (Auto-archives after 14 days)';
       btn.remove();
     } catch(e) {
       console.error(e);
