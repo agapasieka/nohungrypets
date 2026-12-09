@@ -3,4 +3,6 @@ firebase-emulator.log
 firestore-debug.log
 test/
 to-do-list.md
+.taste-skill/
+shots/
 firebase-debug.log

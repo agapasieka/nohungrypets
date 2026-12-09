@@ -1,0 +1,47 @@
+name: Firestore Rules Tests
+
+# Runs the security rules tests (tests/rules) on the Firestore emulator for every
+# pull request that changes the rules or their tests. The deploy workflow runs the
+# same tests again before it deploys, so a failing rule never reaches production.
+
+on:
+  pull_request:
+    paths:
+      - "firestore.rules"
+      - "tests/rules/**"
+      - ".github/workflows/firestore-rules-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/rules/package-lock.json
+
+      - name: Set up Java (for the Firestore emulator)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install test dependencies
+        working-directory: tests/rules
+        run: npm ci --no-audit --no-fund
+
+      - name: Run rules tests on the emulator
+        working-directory: tests/rules
+        run: npm test

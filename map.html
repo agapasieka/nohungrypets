@@ -22,7 +22,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,700;0,900;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   <link
     rel="stylesheet"
@@ -149,17 +149,17 @@
     }
     @media (max-width: 800px) { .wrap { padding: 0 1.5rem 4rem; } }
   </style>
+  <link rel="stylesheet" href="/css/theme-2026.css">
 </head>
 <body>
 
 <nav>
-  <a href="/" class="nav-logo">🐾 No<span>Hungry</span>Pets</a>
+  <a href="/" class="nav-logo"><img src="/images/logo-nav.png" alt="NoHungryPets" width="145" height="22"></a>
   <div class="nav-links">
-    <a href="/listings">Browse listings</a>
-    <a href="/map" class="active">Map view</a>
-    <a href="/post">Post a listing</a>
+    <a href="/listings">Listings</a>
+    <a href="/map" class="active">Map</a>
     <a href="/profile">My account</a>
-    <a href="/post" class="btn-nav">+ Post free</a>
+    <a href="/post" class="btn-nav">Post a listing</a>
   </div>
 </nav>
 
@@ -220,11 +220,11 @@
 </footer>
 
 <!-- Firebase SDKs -->
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-analytics-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-analytics-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-check-compat.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/main.js"></script>
 <script
@@ -234,6 +234,13 @@
 ></script>
 <script>
 (async function () {
+  // Listing fields are written by members - escape before building HTML.
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
   const el = document.getElementById('map');
   const statusEl = document.getElementById('map-status');
   const listEl = document.getElementById('listings-column');
@@ -355,15 +362,15 @@
     const color = claimed ? '#9A8578' : '#E8733A';
     const animal = d.animals && d.animals.length ? d.animals[0] : 'Pet';
     const image = d.imageUrls && d.imageUrls.length
-      ? `<img src="${d.imageUrls[0]}" style="width:100%;height:80px;object-fit:cover;border-radius:8px;margin-bottom:8px">`
+      ? `<img src="${escapeHtml(d.imageUrls[0])}" style="width:100%;height:80px;object-fit:cover;border-radius:8px;margin-bottom:8px">`
       : '';
 
     const html = `
       <div style="min-width:200px;font-family:'DM Sans',sans-serif">
         ${image}
-        <div style="font-weight:900;color:#3D2B1F;font-size:0.95rem">${d.itemName || 'Item'}${claimed ? ' <span style="color:#9A8578;font-weight:700">· Claimed</span>' : ''}</div>
-        <div style="margin-top:4px;color:#7A5C4A;font-size:0.8rem;font-weight:600">${animal} · ${area} · Free</div>
-        ${d.description ? `<div style="margin-top:6px;color:#9A8578;font-size:0.78rem">${d.description.slice(0, 80)}${d.description.length > 80 ? '...' : ''}</div>` : ''}
+        <div style="font-weight:900;color:#3D2B1F;font-size:0.95rem">${escapeHtml(d.itemName || 'Item')}${claimed ? ' <span style="color:#9A8578;font-weight:700">· Claimed</span>' : ''}</div>
+        <div style="margin-top:4px;color:#7A5C4A;font-size:0.8rem;font-weight:600">${escapeHtml(animal)} · ${escapeHtml(area)} · Free</div>
+        ${d.description ? `<div style="margin-top:6px;color:#9A8578;font-size:0.78rem">${escapeHtml(d.description.slice(0, 80))}${d.description.length > 80 ? '...' : ''}</div>` : ''}
         <div style="margin-top:10px">
           <a href="/listings" style="color:#E8733A;font-weight:900;text-decoration:none;font-size:0.85rem">View listings →</a>
         </div>
@@ -429,19 +436,19 @@
       const animal = d.animals && d.animals.length ? d.animals[0] : null;
       let imgContent = animalEmojis[animal] || '📦';
       if (d.imageUrls && d.imageUrls.length) {
-        imgContent = `<img src="${d.imageUrls[0]}" alt="">`;
+        imgContent = `<img src="${escapeHtml(d.imageUrls[0])}" alt="">`;
       }
       const animalLabel = animal || 'Pet';
       const claimedTag = l.claimed ? ' · <span style="color:#9A8578;font-weight:700">Claimed</span>' : '';
       const distanceHtml = l.distance != null
         ? `<div class="map-listing-distance">📍 ${formatDistance(l.distance)}</div>`
-        : `<div class="map-listing-meta">📍 ${getOutwardCode(d.postcode) || 'Nearby'}</div>`;
+        : `<div class="map-listing-meta">📍 ${escapeHtml(getOutwardCode(d.postcode) || 'Nearby')}</div>`;
       return `
         <button type="button" class="map-listing-card" data-marker-index="${idx}">
           <div class="map-listing-card-img ${bgClass}">${imgContent}</div>
           <div class="map-listing-card-body">
-            <h4>${d.itemName || 'Item'}</h4>
-            <div class="map-listing-meta">${animalLabel} · Free${claimedTag}</div>
+            <h4>${escapeHtml(d.itemName || 'Item')}</h4>
+            <div class="map-listing-meta">${escapeHtml(animalLabel)} · Free${claimedTag}</div>
             ${distanceHtml}
           </div>
         </button>

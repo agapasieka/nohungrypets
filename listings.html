@@ -23,7 +23,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,700;0,900;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   <style>
     .listings-layout {
@@ -301,17 +301,17 @@
       .detail-content { padding: 1.25rem; }
     }
   </style>
+  <link rel="stylesheet" href="/css/theme-2026.css">
 </head>
 <body>
 
 <nav>
-  <a href="/" class="nav-logo">🐾 No<span>Hungry</span>Pets</a>
+  <a href="/" class="nav-logo"><img src="/images/logo-nav.png" alt="NoHungryPets" width="145" height="22"></a>
   <div class="nav-links">
-    <a href="/listings" class="active">Browse listings</a>
-    <a href="/map">Map view</a>
-    <a href="/post">Post a listing</a>
+    <a href="/listings" class="active">Listings</a>
+    <a href="/map">Map</a>
     <a href="/profile">My account</a>
-    <a href="/post" class="btn-nav">+ Post free</a>
+    <a href="/post" class="btn-nav">Post a listing</a>
   </div>
 </nav>
 
@@ -446,11 +446,11 @@
   </div>
 </div>
 
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-analytics-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-analytics-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-check-compat.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/main.js"></script>
 <script src="js/messaging.js"></script>
@@ -468,6 +468,19 @@
   (function applyPostcodeParam() {
     const param = new URLSearchParams(window.location.search).get('postcode');
     if (param) filters.postcode = param.trim().toUpperCase();
+  })();
+
+  // Optional animal pre-filter (e.g. from the homepage menu: listings.html?animal=Dog).
+  // Only a value that matches one of the animal chips is applied.
+  (function applyAnimalParam() {
+    const param = new URLSearchParams(window.location.search).get('animal');
+    if (!param) return;
+    const chip = Array.from(document.querySelectorAll('#animal-filters .chip'))
+      .find(c => c.getAttribute('data-val') === param);
+    if (!chip) return;
+    document.querySelectorAll('#animal-filters .chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    filters.animal = param;
   })();
 
   const animalEmojis = {
@@ -505,17 +518,6 @@
     }
   }
 
-  function formatTimeAgo(timestamp) {
-    if (!timestamp) return 'Just now';
-    const seconds = Math.floor((new Date() - timestamp.toDate()) / 1000);
-    let interval = seconds / 86400;
-    if (interval > 1) return Math.floor(interval) + " days ago";
-    interval = seconds / 3600;
-    if (interval > 1) return Math.floor(interval) + " hrs ago";
-    interval = seconds / 60;
-    if (interval > 1) return Math.floor(interval) + " mins ago";
-    return "Just now";
-  }
 
   function renderListings() {
     const grid = document.getElementById('listings-grid');
@@ -625,7 +627,6 @@
               <h4>${escapeHtml(l.itemName || 'Untitled item')}</h4>
               <div class="listing-meta">
                 <span>📍 ${escapeHtml(getOutwardCode(l.postcode) || 'Nearby')}</span>
-                <span>🕐 ${formatTimeAgo(l.createdAt)}</span>
               </div>
               <div class="listing-animals">${animalTags}</div>
             </div>
@@ -674,6 +675,11 @@
     grid.classList.toggle('list-view', type === 'list');
   }
 
+  // Fair-use limit: at most this many claims per person in a 7-day window.
+  // Enforced by firestore.rules (claimLimits/{uid}); keep the two in step.
+  const CLAIM_LIMIT = 2;
+  const CLAIM_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
   // Claim a listing by id. Triggered by the Claim button (on the card or in
   // the detail modal) — never by clicking the card itself.
   async function claimListing(e, listingId) {
@@ -702,17 +708,38 @@
       // Claim atomically: read status and write 'claimed' inside one
       // transaction so a stale page or two simultaneous clicks can't both
       // succeed (which would double-count and double-message the owner).
+      // The claim and the claimer's claimLimits record are written together;
+      // firestore.rules rejects a claim that would make it more than
+      // CLAIM_LIMIT claims in a 7-day window.
+      const limitRef = db.collection('claimLimits').doc(user.uid);
       let ownerId, itemName;
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(listingRef);
+        const limitSnap = await tx.get(limitRef);
         if (!snap.exists) throw new Error('not-found');
         const data = snap.data();
         if (data.status !== 'available') throw new Error('already-claimed');
+        if (data.userId === user.uid) throw new Error('own-listing');
+
+        const limit = limitSnap.exists ? limitSnap.data() : null;
+        const windowStartMs = limit && limit.windowStart ? limit.windowStart.toMillis() : 0;
+        const newWindow = !limit || Date.now() - windowStartMs >= CLAIM_WINDOW_MS;
+        if (!newWindow && limit.count >= CLAIM_LIMIT) {
+          const err = new Error('claim-limit');
+          err.nextClaimAt = new Date(windowStartMs + CLAIM_WINDOW_MS);
+          throw err;
+        }
+
         ownerId = data.userId;
         itemName = data.itemName || 'Untitled Item';
-        tx.update(listingRef, {
-          status: 'claimed',
-          claimedAt: firebase.firestore.FieldValue.serverTimestamp()
+        const now = firebase.firestore.FieldValue.serverTimestamp();
+        // The claimer is not stored on the (public) listing; claimLimits links them privately.
+        tx.update(listingRef, { status: 'claimed', claimedAt: now });
+        tx.set(limitRef, {
+          windowStart: newWindow ? now : limit.windowStart,
+          count: newWindow ? 1 : limit.count + 1,
+          lastClaimAt: now,
+          lastListingId: listingId
         });
       });
 
@@ -761,6 +788,14 @@
         if (local) local.status = 'claimed';
       } else if (err && err.message === 'not-found') {
         showToast('That listing is no longer available.', 'warning');
+      } else if (err && err.message === 'own-listing') {
+        showToast('This is your own listing, so it can\'t be claimed.', 'warning');
+      } else if (err && err.message === 'claim-limit') {
+        const when = err.nextClaimAt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+        showToast(`You've claimed ${CLAIM_LIMIT} listings this week. You can claim again on ${when}. 🐾`, 'warning');
+      } else if (err && err.code === 'permission-denied') {
+        // The rules said no: most likely the weekly limit, judged on the server's clock.
+        showToast(`You can claim up to ${CLAIM_LIMIT} listings a week. Please try again later. 🐾`, 'warning');
       } else {
         showToast('Error claiming listing. Please try again.', 'error');
       }
@@ -806,7 +841,6 @@
     if (l.condition) rows.push(`<div class="detail-row"><span class="detail-label">Condition</span><span>${escapeHtml(l.condition)}</span></div>`);
     if (l.category) rows.push(`<div class="detail-row"><span class="detail-label">Category</span><span>${escapeHtml(l.category)}</span></div>`);
     rows.push(`<div class="detail-row"><span class="detail-label">Area</span><span>📍 ${escapeHtml(getOutwardCode(l.postcode) || 'Nearby')}</span></div>`);
-    rows.push(`<div class="detail-row"><span class="detail-label">Posted</span><span>🕐 ${formatTimeAgo(l.createdAt)}</span></div>`);
     if (l.pickupInstructions) rows.push(`<div class="detail-row"><span class="detail-label">Pickup</span><span>${escapeHtml(l.pickupInstructions)}</span></div>`);
 
     body.innerHTML = `
