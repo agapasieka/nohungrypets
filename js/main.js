@@ -150,15 +150,15 @@ document.addEventListener('DOMContentLoaded', () => {
   banner.style.cssText = `
     position:fixed; left:0; right:0; bottom:0; z-index:10000;
     background:#3D2B1F; color:white;
-    padding:0.75rem 1rem; box-shadow:0 -4px 24px rgba(0,0,0,0.2); font-size:0.78rem;
+    padding:0.75rem max(var(--gut, 1rem), calc((100vw - 1280px) / 2)); box-shadow:0 -4px 24px rgba(0,0,0,0.2); font-size:0.875rem;
     max-height:50vh; overflow-y:auto;
     -webkit-transform:translateZ(0); transform:translateZ(0);
   `;
   banner.innerHTML = `
-    <div style="line-height:1.35;margin-bottom:0.6rem">🍪 Necessary cookies always run; Analytics only with your consent. <a href="/privacy" style="color:#E8733A;text-decoration:underline">Read more</a></div>
+    <div style="line-height:1.35;margin-bottom:0.6rem">🍪 Necessary cookies always run; Analytics only with your consent. <a href="/privacy" style="color:#F4B08C;text-decoration:underline">Read more</a></div>
     <div style="display:flex;gap:0.5rem;justify-content:flex-end">
-      <button type="button" id="cookie-decline" style="background:none;border:1px solid rgba(255,255,255,0.3);color:white;padding:0.5rem 0.9rem;border-radius:50px;font-weight:600;font-size:0.78rem;cursor:pointer;font-family:inherit;white-space:nowrap">Necessary only</button>
-      <button type="button" id="cookie-accept" style="background:#E8733A;border:none;color:white;padding:0.5rem 0.9rem;border-radius:50px;font-weight:700;font-size:0.78rem;cursor:pointer;font-family:inherit;white-space:nowrap">Accept all</button>
+      <button type="button" id="cookie-decline" style="background:none;border:1px solid rgba(255,255,255,0.55);color:white;min-height:44px;padding:0.5rem 1.1rem;border-radius:50px;font-weight:600;font-size:0.875rem;cursor:pointer;font-family:inherit;white-space:nowrap">Necessary only</button>
+      <button type="button" id="cookie-accept" style="background:#C4542A;border:none;color:white;min-height:44px;padding:0.5rem 1.1rem;border-radius:50px;font-weight:600;font-size:0.875rem;cursor:pointer;font-family:inherit;white-space:nowrap">Accept all</button>
     </div>
   `;
   document.body.appendChild(banner);
