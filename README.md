@@ -87,6 +87,19 @@ site runs on, behind the same Firebase login as `/admin`.
 > the Firebase Console. If a new collection's rule isn't live, admin pages can't
 > read it.
 
+## Security rules tests
+
+`tests/rules/` holds the Firestore security rules tests (stats and admin access, and the
+claim limit of 2 per person per week). They run on the Firestore emulator:
+
+```bash
+cd tests/rules && npm ci && npm test
+```
+
+GitHub Actions runs them on every pull request that changes `firestore.rules`
+(`firestore-rules-test.yml`), and again before the rules deploy (`firestore-rules-deploy.yml`),
+which stops if any test fails.
+
 ## Marketing Automation
 
 A free, zero-billing-account pipeline drafts Facebook posts (and the

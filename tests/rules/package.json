@@ -1,0 +1,14 @@
+{
+  "name": "nohungrypets-rules-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Firestore security rules tests, run on the emulator before the rules deploy.",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore,auth --project demo-nohungrypets-rules \"node stats-and-admin.test.js && node claim-limit.test.js\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "firebase": "^12.0.0",
+    "firebase-tools": "^15.0.0"
+  }
+}
