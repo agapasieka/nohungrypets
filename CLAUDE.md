@@ -67,5 +67,5 @@ Plain static HTML/CSS/JS + Firebase. Read this before suggesting architecture ch
   Every PR gets an automated Claude review (`claude-review.yml`) plus CodeQL and gitleaks.
 - Renovate (`renovate.json`) opens dependency PRs; don't hand-edit `package-lock.json` files.
 - `to-do-list.md` is the local backlog (gitignored).
-- Longer plans/docs go in `/Users/agi/Documents/github/claude-docs/nohungrypets-solution.md`
+- Longer plans/docs go in the owner's local `~/Documents/github/claude-docs/nohungrypets-solution.md`
   (append, don't create new files).
