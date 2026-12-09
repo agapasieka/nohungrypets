@@ -1,0 +1,89 @@
+/* NoHungryPets 2026 theme: brings every page in line with the redesigned homepage.
+   Loaded LAST on each page (after css/style.css and the page's own <style>), so it can
+   re-map the shared colour variables and fonts without touching each page's layout or
+   scripts. The homepage itself uses assets/system.css and does not load this file.
+
+   - Colours: the homepage palette (cream ground, brown ink, the logo's orange darkened
+     to #C4542A so white text on it passes 4.5:1); grey text darkened to pass 4.5:1.
+   - Type: Instrument Sans everywhere, headings at 600 with tight tracking (replaces
+     Fraunces and DM Sans). Inline font-family styles written by scripts are covered too.
+   - Header: one opaque bar with a hairline (no blur), the logo image, pill buttons. */
+
+:root {
+  --cream: #FAF6EF;
+  --warm: #F2E8D9;
+  --orange: #C4542A;        /* was #E8733A: white text on it was 3.0:1 */
+  --orange-deep: #A8441F;
+  --green: #2F6B4B;
+  --green-light: #EAF3EC;
+  --brown: #2A1F17;
+  --brown-mid: #5E534A;     /* body copy on cream, 7.2:1 */
+  --text: #2A1F17;
+  --muted: #6C625A;         /* was #9A8578 (3.2:1); now 5.5:1 */
+  --white: #FFFFFF;
+  --card-shadow: 0 1px 2px rgba(42, 31, 23, 0.06);
+  --nhp-font: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --nhp-line: rgba(42, 31, 23, 0.12);
+}
+
+/* ── Type ── */
+body, body :not(code, pre, kbd, samp, svg, svg *) { font-family: var(--nhp-font) !important; }
+h1, h2, h3, h4, .nav-logo, .page-header h1, [class*="title"] {
+  font-weight: 600 !important;
+  letter-spacing: -0.02em;
+  font-stretch: 96%;
+}
+h1 { letter-spacing: -0.03em; }
+.page-header h1 em, h1 em, h2 em { font-style: normal; color: var(--orange); }
+body { -webkit-font-smoothing: antialiased; color: var(--text); background: var(--cream); }
+
+/* Labels in sentence case, never tracked capitals */
+.page-tag, .filter-section h4, .form-section-title, .footer-sponsors-label, .stat-label, table th {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+.page-tag { font-weight: 600; font-size: 0.8125rem; }
+
+/* ── Header ── */
+nav {
+  min-height: 72px;
+  padding: 0 max(24px, calc((100vw - 1200px) / 2));   /* the pages' 1200px content width */
+  background: var(--cream);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 1px solid var(--nhp-line);
+}
+.nav-logo img { display: block; height: 22px; width: auto; }
+.nav-links { gap: 1.5rem; }
+.nav-links a { color: var(--text); font-size: 0.9375rem; font-weight: 500; }
+.nav-links a:hover { color: var(--orange); }
+.nav-links a.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--orange); padding-bottom: 4px; }
+.btn-nav, .nav-links a.btn-nav {
+  min-height: 44px;
+  padding: 0 1.25rem;
+  background: var(--orange);
+  color: #fff !important;
+  font-weight: 500;
+  font-size: 0.9375rem;
+  box-shadow: none;
+  white-space: nowrap;
+}
+.btn-nav:hover { background: var(--orange-deep); }
+.btn-nav { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; }
+
+/* Phones: the logo on the first row, the links and the button on one row under it */
+@media (max-width: 639px) {
+  nav { flex-wrap: wrap; row-gap: 8px; padding-block: 12px; min-height: 0; }
+  .nav-links { width: 100%; flex-wrap: nowrap; justify-content: space-between; gap: 12px; }
+  .nav-links a { font-size: 0.875rem; white-space: nowrap; }
+  .nav-links a.active { padding-bottom: 2px; }
+  .btn-nav, .nav-links a.btn-nav { min-height: 44px; padding: 0 1rem; }
+}
+
+/* ── Buttons ── */
+.btn-primary, .btn-secondary, .btn-full, .btn-claim, button[type="submit"] { font-weight: 600; }
+.btn-primary, .btn-full { background: var(--orange); }
+.btn-primary:hover, .btn-full:hover { background: var(--orange-deep); }
+
+/* ── Focus: one visible ring everywhere ── */
+:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
