@@ -1,0 +1,67 @@
+version: 2
+
+# Dependabot keeps npm dependencies patched by opening grouped PRs for each
+# manifest. Added to cover the script directories that currently have open
+# security alerts (websocket-driver, ws) but were not being watched.
+# Rate-limited and majors ignored so it stays quiet and safe to auto-bump.
+updates:
+  - package-ecosystem: npm
+    directory: "/.github/message-notifier"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      deps:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: "/.github/owner-digest"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      deps:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: "/.github/service-status"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      deps:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: "/marketing-agent/script"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      deps:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # GitHub Actions used by the workflows.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

@@ -1,5 +1,6 @@
-// Scheduled owner digest: emails the site owner a periodic summary of new
-// signups, new listings and message activity. Runs in GitHub Actions on a
+// Scheduled owner digest: archives listings claimed more than 14 days ago
+// (archive-claimed.js), then emails the site owner a periodic summary of new
+// signups, new listings, message activity and what was archived. Runs in GitHub Actions on a
 // cron schedule. This is separate from the per-member message notifier.
 //
 // It reads Firestore with a Firebase service account (admin access bypasses
@@ -15,6 +16,7 @@
 
 const { initializeApp, cert } = require('firebase-admin/app');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
+const { archiveOldClaimed, CLAIMED_KEEP_DAYS } = require('./archive-claimed');
 
 function requireEnv(name) {
   const v = process.env[name];
@@ -77,6 +79,10 @@ async function sendEmail(subject, text) {
 async function main() {
   const now = new Date();
 
+  // Archive first, so the listings are taken down even if the email fails.
+  const archived = await archiveOldClaimed(db, now);
+  console.log(`Archived ${archived.length} listing(s) claimed more than ${CLAIMED_KEEP_DAYS} days ago.`);
+
   const metaSnap = await META_REF.get();
   const since = (metaSnap.exists && toDate(metaSnap.data().lastDigest))
     || new Date(Date.now() - FIRST_RUN_LOOKBACK_MS);
@@ -113,7 +119,7 @@ async function main() {
   const activeConversations = convSnap.size;
 
   // Nothing happened — skip the email but still advance the checkpoint.
-  if (signups.length === 0 && listings.length === 0 && activeConversations === 0) {
+  if (signups.length === 0 && listings.length === 0 && activeConversations === 0 && archived.length === 0) {
     console.log('Nothing new since last digest; no email sent.');
     await META_REF.set({ lastDigest: Timestamp.fromDate(now) }, { merge: true });
     return;
@@ -141,15 +147,21 @@ async function main() {
 
   parts.push(`💬 Conversations with new activity: ${activeConversations}`);
   parts.push('');
+
+  parts.push(`🗄️ Archived claimed listings (claimed over ${CLAIMED_KEEP_DAYS} days ago): ${archived.length}`);
+  archived.slice(0, 20).forEach(item => parts.push(`   • ${item}`));
+  if (archived.length > 20) parts.push(`   …and ${archived.length - 20} more`);
+  parts.push('');
   parts.push('Admin dashboard: https://nohungrypets.co.uk/admin');
   parts.push('— NoHungryPets');
 
   const subject =
     `🐾 NoHungryPets digest — ${signups.length} signup${signups.length === 1 ? '' : 's'}, ` +
-    `${listings.length} listing${listings.length === 1 ? '' : 's'}`;
+    `${listings.length} listing${listings.length === 1 ? '' : 's'}` +
+    (archived.length ? `, ${archived.length} archived` : '');
 
   await sendEmail(subject, parts.join('\n'));
-  console.log(`Digest sent to ${DIGEST_TO}: ${signups.length} signups, ${listings.length} listings, ${activeConversations} active conversations.`);
+  console.log(`Digest sent to ${DIGEST_TO}: ${signups.length} signups, ${listings.length} listings, ${activeConversations} active conversations, ${archived.length} archived.`);
 
   await META_REF.set({ lastDigest: Timestamp.fromDate(now) }, { merge: true });
 }

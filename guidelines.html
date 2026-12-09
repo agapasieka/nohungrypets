@@ -22,7 +22,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,700;0,900;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -68,14 +68,14 @@
     ul { margin-left: 1.5rem; }
     li { margin-bottom: 0.5rem; }
   </style>
+  <link rel="stylesheet" href="/css/theme-2026.css">
 </head>
 <body>
 
 <nav>
-  <a href="/" class="nav-logo">🐾 No<span>Hungry</span>Pets</a>
+  <a href="/" class="nav-logo"><img src="/images/logo-nav.png" alt="NoHungryPets" width="145" height="22"></a>
   <div class="nav-links">
-    <a href="/listings">Browse listings</a>
-    <a href="/post">Post a listing</a>
+    <a href="/listings">Listings</a>
   </div>
 </nav>
 
@@ -93,7 +93,7 @@
   <h2>2. Free and Fair</h2>
   <ul>
     <li><strong>Everything is free:</strong> NoHungryPets is a platform for sharing, not selling. You may not ask for money, trades, or compensation for any items listed on this site.</li>
-    <li><strong>Take only what you need:</strong> We operate on an honor system. Please be considerate of others in the community and only claim items that your pets genuinely need.</li>
+    <li><strong>Take only what you need:</strong> We operate on an honor system. Please be considerate of others in the community and only claim items that your pets genuinely need. To keep things fair, each member can claim up to 2 listings in any 7 days.</li>
   </ul>
 
   <h2>3. Respect and Kindness</h2>
@@ -114,11 +114,11 @@
 </div>
 
 <!-- Firebase Analytics (GA4) — traffic tracking; init + measurementId live in js/auth.js -->
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-analytics-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-analytics-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-check-compat.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/main.js"></script>
 </body>

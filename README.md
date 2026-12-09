@@ -35,8 +35,8 @@ To avoid the need for a credit card in Firebase, the platform uses **Cloudinary*
 ### Auto-Archiving
 To keep the database clean, listings support an auto-archiving flow:
 - When an item is taken, the owner marks it as **"Claimed"**.
-- This applies a badge to the listing but leaves it visible for 24 hours.
-- When the owner visits their Profile page, the app quietly checks all of their claimed listings in the background. If any have been claimed for more than 24 hours, the app auto-archives them to save space. (Note: Due to Cloudinary security limits, the images are kept in Cloudinary, but the tiny compressed files will take years to reach the 25 GB limit).
+- This applies a badge to the listing but leaves it visible for 14 days.
+- When the owner visits their Profile page, the app quietly checks all of their claimed listings in the background. If any have been claimed for more than 14 days, the app auto-archives them to save space. A daily GitHub Actions job (the owner digest, `.github/owner-digest/archive-claimed.js`) also archives them, so listings whose owners never log in are taken down too. (Note: Due to Cloudinary security limits, the images are kept in Cloudinary, but the tiny compressed files will take years to reach the 25 GB limit).
 
 ## Admin dashboard
 
@@ -86,6 +86,19 @@ site runs on, behind the same Firebase login as `/admin`.
 > published — via the "Deploy Firestore Rules" workflow or a manual publish in
 > the Firebase Console. If a new collection's rule isn't live, admin pages can't
 > read it.
+
+## Security rules tests
+
+`tests/rules/` holds the Firestore security rules tests (stats and admin access, and the
+claim limit of 2 per person per week). They run on the Firestore emulator:
+
+```bash
+cd tests/rules && npm ci && npm test
+```
+
+GitHub Actions runs them on every pull request that changes `firestore.rules`
+(`firestore-rules-test.yml`), and again before the rules deploy (`firestore-rules-deploy.yml`),
+which stops if any test fails.
 
 ## Marketing Automation
 

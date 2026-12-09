@@ -22,7 +22,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,700;0,900;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -228,17 +228,17 @@
     @media (max-width: 960px) { .post-layout { grid-template-columns: 1fr; } .post-sidebar { position: static; } }
     @media (max-width: 600px) { .post-layout { padding: 0 1.5rem 4rem; } .form-row { grid-template-columns: 1fr; } .location-row { flex-direction: column; } nav { padding: 1rem 1.5rem; } .nav-links { display: none; } }
   </style>
+  <link rel="stylesheet" href="/css/theme-2026.css">
 </head>
 <body>
 
 <nav>
-  <a href="/" class="nav-logo">🐾 No<span>Hungry</span>Pets</a>
+  <a href="/" class="nav-logo"><img src="/images/logo-nav.png" alt="NoHungryPets" width="145" height="22"></a>
   <div class="nav-links">
-    <a href="/listings">Browse listings</a>
-    <a href="/map">Map view</a>
-    <a href="/post" class="active">Post a listing</a>
+    <a href="/listings">Listings</a>
+    <a href="/map">Map</a>
     <a href="/profile">My account</a>
-    <a href="/post" class="btn-nav">+ Post free</a>
+    <a href="/post" class="btn-nav">Post a listing</a>
   </div>
 </nav>
 
@@ -427,11 +427,11 @@
 <div class="toast" id="toast"></div>
 
 <!-- Firebase SDKs -->
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-analytics-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-check-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-analytics-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-check-compat.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/main.js"></script>
 <script>
