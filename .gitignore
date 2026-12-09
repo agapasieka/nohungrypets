@@ -2,5 +2,7 @@ node_modules
 firebase-emulator.log
 firestore-debug.log
 test/
-to-do-list.md.taste-skill/
+to-do-list.md
+.taste-skill/
 shots/
+firebase-debug.log
