@@ -10,15 +10,19 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ── POSTCODE HELPERS ─────────────────────────────────────
-// Extract the outward code from a UK postcode.
+// Extract the outward code (district) from a UK postcode.
 // e.g. "DE14 1AA" -> "DE14", "SW1A 1AA" -> "SW1A", "M1 1AE" -> "M1".
-// UK inward codes are always 3 chars (digit + 2 letters), so the
-// outward code is everything before the final 3 characters.
+// Also accepts a district on its own and returns it unchanged ("DE14" ->
+// "DE14") — listings store only the district, and every page runs it back
+// through here, so it must not be shortened a second time.
+// An inward code is always digit + 2 letters, which no district ends in,
+// so a full postcode and a bare district can't be confused.
 function getOutwardCode(postcode) {
   if (!postcode || typeof postcode !== 'string') return '';
   const cleaned = postcode.trim().toUpperCase().replace(/\s+/g, '');
-  if (cleaned.length <= 3) return cleaned; // too short to split reliably
-  return cleaned.slice(0, cleaned.length - 3);
+  const full = cleaned.match(/^([A-Z]{1,2}\d[A-Z\d]?)(\d[A-Z]{2})$/);
+  if (full) return full[1];
+  return cleaned;   // a bare district, or something unrecognised: leave as is
 }
 
 // Geocode a postcode DISTRICT (outward code, e.g. "SN5") to its centroid via
