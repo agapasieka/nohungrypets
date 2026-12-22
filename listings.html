@@ -67,6 +67,19 @@
       font-size: 0.78rem; color: var(--muted); margin-top: 0.3rem;
     }
     .filter-divider { border: none; border-top: 1px solid rgba(61,43,31,0.08); margin: 1.5rem 0; }
+    .origin-form { display: flex; gap: 0.4rem; }
+    .origin-form input {
+      flex: 1; min-width: 0; padding: 0.5rem 0.8rem; border-radius: 50px;
+      border: 1.5px solid rgba(61,43,31,0.12); font: inherit; font-size: 0.85rem;
+    }
+    .origin-form button {
+      padding: 0.5rem 0.9rem; border-radius: 50px; border: none; cursor: pointer;
+      background: var(--orange); color: white; font: inherit; font-size: 0.85rem; font-weight: 600;
+    }
+    .origin-note { font-size: 0.78rem; color: var(--muted); margin-top: 0.45rem; }
+    .filter-range:disabled { opacity: 0.4; }
+    .listing-distance { color: var(--muted); }
+    .listing-distance.far { color: var(--orange-deep, #A8431F); font-weight: 600; }
 
     /* SEARCH BAR */
     .search-bar {
@@ -330,6 +343,22 @@
     <h3>🔍 Filter listings</h3>
 
     <div class="filter-section">
+      <h4>Distance</h4>
+      <form class="origin-form" onsubmit="setOriginFromInput(event)">
+        <input type="text" id="origin-input" placeholder="Your postcode e.g. DE14 1AA" autocomplete="postal-code" aria-label="Your postcode">
+        <button type="submit">Go</button>
+      </form>
+      <div class="origin-note" id="origin-note">Enter your postcode to see what's near you.</div>
+      <input type="range" class="filter-range" id="distance-range" min="0" max="5" step="1" value="3"
+             oninput="updateRange(this)" aria-label="Maximum distance" disabled>
+      <div class="range-label">
+        <span>5 miles</span>
+        <span id="range-val">Within 25 miles</span>
+      </div>
+    </div>
+    <hr class="filter-divider">
+
+    <div class="filter-section">
       <h4>Animal type</h4>
       <div class="filter-chips" id="animal-filters">
         <button class="chip active" data-val="All" onclick="toggleFilter(this, 'animal')">All</button>
@@ -363,15 +392,6 @@
 
     <hr class="filter-divider">
 
-    <div class="filter-section" style="display:none;">
-      <h4>Distance</h4>
-      <input type="range" class="filter-range" min="0.5" max="10" step="0.5" value="5" oninput="updateRange(this)">
-      <div class="range-label">
-        <span>0.5 miles</span>
-        <span id="range-val">5 miles</span>
-      </div>
-    </div>
-    <!-- <hr class="filter-divider"> -->
 
     <div class="filter-section">
       <h4>Availability</h4>
@@ -392,10 +412,10 @@
         <span class="search-icon">🔍</span>
         <input type="text" id="search-input" placeholder="Search listings e.g. Royal Canin, cat food..." oninput="handleSearch()"/>
       </div>
-      <select class="sort-select">
-        <option>Nearest first</option>
-        <option>Most recent</option>
-        <option>A–Z</option>
+      <select class="sort-select" id="sort-select" onchange="setSort(this.value)" aria-label="Sort listings">
+        <option value="nearest">Nearest first</option>
+        <option value="recent" selected>Most recent</option>
+        <option value="az">A–Z</option>
       </select>
     </div>
 
@@ -463,11 +483,157 @@
     postcode: ''
   };
 
+  // ── Distance ─────────────────────────────────────────────
+  // Listings store only their postcode district (e.g. "DE14"), so every
+  // distance is district-centre to district-centre: good to a mile or two.
+  // Pickup is in person, so claims are checked against the claimer's own
+  // profile postcode: a warning above CLAIM_WARN_MILES, blocked above
+  // CLAIM_MAX_MILES. This is a client-side check (the Spark plan has no server
+  // code and rules can't geocode) — it stops honest mistakes, not a
+  // determined user who edits their profile postcode.
+  const CLAIM_WARN_MILES = 10;
+  const CLAIM_MAX_MILES = 25;
+  // Distance slider stops; the last one means no limit.
+  const DISTANCE_STEPS = [5, 10, 15, 25, 50, Infinity];
+  let maxMiles = Infinity;            // applied only once an origin is known
+  let sortBy = 'recent';
+  let origin = null;                  // { outward, coords } used for browsing
+  let userPickedSort = false;
+
+  function haversineMiles(a, b) {
+    const toRad = deg => deg * Math.PI / 180;
+    const R = 3958.8;
+    const dLat = toRad(b.lat - a.lat);
+    const dLng = toRad(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function formatMiles(miles) {
+    if (miles < 1) return '< 1 mile';
+    const m = Math.round(miles);
+    return `~${m} mile${m === 1 ? '' : 's'}`;
+  }
+
+  // Resolve a postcode (full or district) to { outward, coords }, or null.
+  async function resolveOrigin(postcode) {
+    const outward = getOutwardCode(postcode);
+    if (!outward) return null;
+    const coords = await geocodeOutcode(outward);
+    return coords ? { outward, coords } : null;
+  }
+
+  // Distance from the browsing origin to each listing, stored as l._miles
+  // (undefined when unknown). Districts are cached, so this is one lookup
+  // per distinct district.
+  async function computeDistances() {
+    if (!origin) { allListings.forEach(l => { delete l._miles; }); return; }
+    const outwards = [...new Set(allListings.map(l => getOutwardCode(l.postcode)).filter(Boolean))];
+    await Promise.all(outwards.map(o => geocodeOutcode(o)));
+    for (const l of allListings) {
+      const c = await geocodeOutcode(getOutwardCode(l.postcode));
+      l._miles = c ? haversineMiles(origin.coords, c) : undefined;
+    }
+  }
+
+  async function setOrigin(newOrigin, note) {
+    origin = newOrigin;
+    const range = document.getElementById('distance-range');
+    range.disabled = !origin;
+    document.getElementById('origin-note').textContent = note;
+    if (origin) {
+      updateRange(range, true);
+      if (!userPickedSort) { sortBy = 'nearest'; document.getElementById('sort-select').value = 'nearest'; }
+    } else {
+      maxMiles = Infinity;
+    }
+    await computeDistances();
+    renderListings();
+  }
+
+  async function setOriginFromInput(e) {
+    e.preventDefault();
+    const val = document.getElementById('origin-input').value.trim();
+    if (!val) return;
+    const o = await resolveOrigin(val);
+    if (!o) { showToast('We couldn\'t find that postcode. Please check it.', 'error'); return; }
+    await setOrigin(o, `Showing distances from ${o.outward}.`);
+  }
+
+  function updateRange(el, silent) {
+    maxMiles = DISTANCE_STEPS[Number(el.value)];
+    document.getElementById('range-val').textContent =
+      maxMiles === Infinity ? 'Anywhere in the UK' : `Within ${maxMiles} miles`;
+    if (!silent) renderListings();
+  }
+
+  function setSort(val) {
+    userPickedSort = true;
+    if (val === 'nearest' && !origin) {
+      showToast('Enter your postcode to sort by distance.', 'warning');
+      document.getElementById('origin-input').focus();
+    }
+    sortBy = val;
+    renderListings();
+  }
+
+  // The signed-in user's profile postcode: { postcode, origin } where origin
+  // is null if it's missing or couldn't be located. Re-read at claim time so
+  // a postcode just added on the profile page counts.
+  async function loadProfileOrigin(user) {
+    const snap = await db.collection('users').doc(user.uid).get();
+    const postcode = (snap.exists && snap.data().postcode) || '';
+    return { postcode, origin: postcode ? await resolveOrigin(postcode) : null };
+  }
+
+  // Signed-in users browse from their profile postcode by default.
+  firebase.auth().onAuthStateChanged(async (user) => {
+    if (!user) return;
+    try {
+      const p = await loadProfileOrigin(user);
+      if (p.origin && !origin) {
+        document.getElementById('origin-input').value = p.origin.outward;
+        await setOrigin(p.origin, `Showing distances from your postcode (${p.origin.outward}).`);
+      }
+    } catch (e) { console.error('Could not load profile postcode', e); }
+  });
+
+  // Pre-claim distance check. Returns true if the claim may go ahead.
+  async function checkClaimDistance(user, l) {
+    let p;
+    try { p = await loadProfileOrigin(user); }
+    catch (e) { console.error(e); return true; }  // don't block claims on a read error
+    if (!p.postcode) {
+      showToast('Add your postcode to your profile so we can check the listing is near you. 🐾', 'warning');
+      setTimeout(() => window.location.href = '/profile', 2500);
+      return false;
+    }
+    if (!p.origin) {
+      showToast(`We couldn't find your postcode (${p.postcode}). Please check it on your profile.`, 'warning');
+      return false;
+    }
+    const listingCoords = await geocodeOutcode(getOutwardCode(l.postcode));
+    if (!listingCoords) return true;   // unknown listing area: nothing to check against
+    const miles = haversineMiles(p.origin.coords, listingCoords);
+    if (miles > CLAIM_MAX_MILES) {
+      showToast(`This listing is ${formatMiles(miles)} from your postcode (${p.origin.outward}). ` +
+        `Pickup is in person, so you can only claim listings within ${CLAIM_MAX_MILES} miles.`, 'warning');
+      return false;
+    }
+    if (miles > CLAIM_WARN_MILES) {
+      return window.confirm(`This listing is ${formatMiles(miles)} from your postcode (${p.origin.outward}).\n\n` +
+        'Pickup is in person. Can you get there to collect it?');
+    }
+    return true;
+  }
+
   // Optional postcode-prefix pre-filter (e.g. from the nearby-listings badge:
   // listings.html?postcode=DE14). Matched against each listing's outward code.
   (function applyPostcodeParam() {
     const param = new URLSearchParams(window.location.search).get('postcode');
-    if (param) filters.postcode = param.trim().toUpperCase();
+    // Only a real district/postcode is accepted (it's shown on the page).
+    if (param) filters.postcode = getOutwardCode(param);
   })();
 
   // Optional animal pre-filter (e.g. from the homepage menu: listings.html?animal=Dog).
@@ -512,6 +678,8 @@
         return tb - ta;
       });
       renderListings();
+      // Postcode may have been set before the listings arrived.
+      if (origin) { await computeDistances(); renderListings(); }
     } catch (e) {
       console.error(e);
       document.getElementById('listings-grid').innerHTML = '<div class="empty-state"><h3>Error loading listings</h3><p>Please try again later.</p></div>';
@@ -551,13 +719,27 @@
         postcodeMatch = l.postcode && getOutwardCode(l.postcode) === getOutwardCode(filters.postcode);
       }
 
-      return animalMatch && itemMatch && searchMatch && postcodeMatch;
+      // Distance: listings whose district couldn't be located stay visible.
+      const distanceMatch = !origin || maxMiles === Infinity ||
+        l._miles === undefined || l._miles <= maxMiles;
+
+      return animalMatch && itemMatch && searchMatch && postcodeMatch && distanceMatch;
     });
 
+    // allListings is already newest-first; sort is stable, so ties keep that order.
+    if (sortBy === 'nearest' && origin) {
+      const d = l => (l._miles === undefined ? Infinity : l._miles);
+      filtered.sort((a, b) => d(a) - d(b));
+    } else if (sortBy === 'az') {
+      filtered.sort((a, b) => String(a.itemName || '').localeCompare(String(b.itemName || ''), 'en-GB'));
+    }
+
     const postcodeNote = filters.postcode
-      ? ` near <strong>${filters.postcode}</strong> <a href="#" onclick="clearFilters();return false;" style="color:var(--orange);font-weight:600">(clear)</a>`
+      ? ` near <strong>${escapeHtml(filters.postcode)}</strong> <a href="#" onclick="clearFilters();return false;" style="color:var(--orange);font-weight:600">(clear)</a>`
       : '';
-    document.getElementById('results-count').innerHTML = `Showing <strong>${filtered.length} listing${filtered.length === 1 ? '' : 's'}</strong>${postcodeNote}`;
+    const distanceNote = origin && maxMiles !== Infinity
+      ? ` within <strong>${maxMiles} miles</strong> of ${escapeHtml(origin.outward)}` : '';
+    document.getElementById('results-count').innerHTML = `Showing <strong>${filtered.length} listing${filtered.length === 1 ? '' : 's'}</strong>${postcodeNote}${distanceNote}`;
 
     if (filtered.length === 0) {
       grid.innerHTML = `
@@ -626,7 +808,7 @@
             <div class="listing-card-body">
               <h4>${escapeHtml(l.itemName || 'Untitled item')}</h4>
               <div class="listing-meta">
-                <span>📍 ${escapeHtml(getOutwardCode(l.postcode) || 'Nearby')}</span>
+                <span>📍 ${escapeHtml(getOutwardCode(l.postcode) || 'Nearby')}${distanceLabel(l)}</span>
               </div>
               <div class="listing-animals">${animalTags}</div>
             </div>
@@ -641,6 +823,13 @@
         </div>
       `;
     }).join('');
+  }
+
+  // " · ~4 miles" after the district, highlighted when too far to claim.
+  function distanceLabel(l) {
+    if (l._miles === undefined) return '';
+    const far = l._miles > CLAIM_MAX_MILES;
+    return ` <span class="listing-distance${far ? ' far' : ''}">· ${formatMiles(l._miles)}${far ? ' away' : ''}</span>`;
   }
 
   function toggleFilter(el, type) {
@@ -664,6 +853,9 @@
     });
     document.getElementById('search-input').value = '';
     filters = { animal: 'All', item: 'All', search: '', postcode: '' };
+    const range = document.getElementById('distance-range');
+    range.value = 3;   // back to "Within 25 miles"
+    if (origin) updateRange(range, true);
     renderListings();
     showToast('Filters cleared!', 'success');
   }
@@ -694,6 +886,13 @@
     if (!user) {
       showToast('Please log in to claim a listing 🐾', 'error');
       setTimeout(() => window.location.href = '/login', 1500);
+      return;
+    }
+
+    // Too far to collect? Pickup is in person.
+    const listing = allListings.find(x => x.id === listingId);
+    if (listing && listing.status === 'available' && listing.userId !== user.uid &&
+        !(await checkClaimDistance(user, listing))) {
       return;
     }
 
@@ -840,7 +1039,7 @@
     const rows = [];
     if (l.condition) rows.push(`<div class="detail-row"><span class="detail-label">Condition</span><span>${escapeHtml(l.condition)}</span></div>`);
     if (l.category) rows.push(`<div class="detail-row"><span class="detail-label">Category</span><span>${escapeHtml(l.category)}</span></div>`);
-    rows.push(`<div class="detail-row"><span class="detail-label">Area</span><span>📍 ${escapeHtml(getOutwardCode(l.postcode) || 'Nearby')}</span></div>`);
+    rows.push(`<div class="detail-row"><span class="detail-label">Area</span><span>📍 ${escapeHtml(getOutwardCode(l.postcode) || 'Nearby')}${distanceLabel(l)}</span></div>`);
     if (l.pickupInstructions) rows.push(`<div class="detail-row"><span class="detail-label">Pickup</span><span>${escapeHtml(l.pickupInstructions)}</span></div>`);
 
     body.innerHTML = `

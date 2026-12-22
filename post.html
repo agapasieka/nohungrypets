@@ -587,6 +587,7 @@
     if (!name)   return showToast('Please add an item name!', 'error');
     if (!category) return showToast('Please select a category!', 'error');
     if (!post)   return showToast('Please enter your postcode!', 'error');
+    if (!getOutwardCode(post)) return showToast('Please enter a valid UK postcode, e.g. DE14 1AA', 'error');
     if (!terms)  return showToast('Please agree to the community guidelines and account creation!', 'error');
 
     const btn = document.querySelector('.btn-submit');
