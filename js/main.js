@@ -17,12 +17,14 @@ document.addEventListener('DOMContentLoaded', () => {
 // through here, so it must not be shortened a second time.
 // An inward code is always digit + 2 letters, which no district ends in,
 // so a full postcode and a bare district can't be confused.
+// Fails closed: anything else returns '' — the result is stored on public
+// listings, so it must never pass through a full postcode or other text.
 function getOutwardCode(postcode) {
   if (!postcode || typeof postcode !== 'string') return '';
-  const cleaned = postcode.trim().toUpperCase().replace(/\s+/g, '');
+  const cleaned = postcode.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const full = cleaned.match(/^([A-Z]{1,2}\d[A-Z\d]?)(\d[A-Z]{2})$/);
   if (full) return full[1];
-  return cleaned;   // a bare district, or something unrecognised: leave as is
+  return /^[A-Z]{1,2}\d[A-Z\d]?$/.test(cleaned) ? cleaned : '';
 }
 
 // Geocode a postcode DISTRICT (outward code, e.g. "SN5") to its centroid via

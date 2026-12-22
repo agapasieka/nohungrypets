@@ -343,6 +343,22 @@
     <h3>🔍 Filter listings</h3>
 
     <div class="filter-section">
+      <h4>Distance</h4>
+      <form class="origin-form" onsubmit="setOriginFromInput(event)">
+        <input type="text" id="origin-input" placeholder="Your postcode e.g. DE14 1AA" autocomplete="postal-code" aria-label="Your postcode">
+        <button type="submit">Go</button>
+      </form>
+      <div class="origin-note" id="origin-note">Enter your postcode to see what's near you.</div>
+      <input type="range" class="filter-range" id="distance-range" min="0" max="5" step="1" value="3"
+             oninput="updateRange(this)" aria-label="Maximum distance" disabled>
+      <div class="range-label">
+        <span>5 miles</span>
+        <span id="range-val">Within 25 miles</span>
+      </div>
+    </div>
+    <hr class="filter-divider">
+
+    <div class="filter-section">
       <h4>Animal type</h4>
       <div class="filter-chips" id="animal-filters">
         <button class="chip active" data-val="All" onclick="toggleFilter(this, 'animal')">All</button>
@@ -376,21 +392,6 @@
 
     <hr class="filter-divider">
 
-    <div class="filter-section">
-      <h4>Distance</h4>
-      <form class="origin-form" onsubmit="setOriginFromInput(event)">
-        <input type="text" id="origin-input" placeholder="Your postcode e.g. DE14 1AA" autocomplete="postal-code" aria-label="Your postcode">
-        <button type="submit">Go</button>
-      </form>
-      <div class="origin-note" id="origin-note">Enter your postcode to see what's near you.</div>
-      <input type="range" class="filter-range" id="distance-range" min="0" max="5" step="1" value="3"
-             oninput="updateRange(this)" aria-label="Maximum distance" disabled>
-      <div class="range-label">
-        <span>5 miles</span>
-        <span id="range-val">Within 25 miles</span>
-      </div>
-    </div>
-    <hr class="filter-divider">
 
     <div class="filter-section">
       <h4>Availability</h4>
@@ -631,7 +632,8 @@
   // listings.html?postcode=DE14). Matched against each listing's outward code.
   (function applyPostcodeParam() {
     const param = new URLSearchParams(window.location.search).get('postcode');
-    if (param) filters.postcode = param.trim().toUpperCase();
+    // Only a real district/postcode is accepted (it's shown on the page).
+    if (param) filters.postcode = getOutwardCode(param);
   })();
 
   // Optional animal pre-filter (e.g. from the homepage menu: listings.html?animal=Dog).
@@ -733,7 +735,7 @@
     }
 
     const postcodeNote = filters.postcode
-      ? ` near <strong>${filters.postcode}</strong> <a href="#" onclick="clearFilters();return false;" style="color:var(--orange);font-weight:600">(clear)</a>`
+      ? ` near <strong>${escapeHtml(filters.postcode)}</strong> <a href="#" onclick="clearFilters();return false;" style="color:var(--orange);font-weight:600">(clear)</a>`
       : '';
     const distanceNote = origin && maxMiles !== Infinity
       ? ` within <strong>${maxMiles} miles</strong> of ${escapeHtml(origin.outward)}` : '';
