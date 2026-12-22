@@ -46,6 +46,12 @@ service cloud.firestore {
     }
 
     match /listings/{listingId} {
+      // Listings are public, so they hold only the postcode DISTRICT
+      // ("DE14", "M1", "SW1A"), never a full postcode or free text.
+      function isPostcodeDistrict(v) {
+        return v is string && v.matches('^[A-Z]{1,2}[0-9][A-Z0-9]?$');
+      }
+
       allow read: if true;
       allow delete: if request.auth != null
                     && request.auth.uid == resource.data.userId;
@@ -55,7 +61,8 @@ service cloud.firestore {
       allow create: if request.auth != null
                     && request.resource.data.userId == request.auth.uid
                     && listingId.matches('^[A-Za-z0-9]{20}$')
-                    && request.resource.data.status == 'available';
+                    && request.resource.data.status == 'available'
+                    && isPostcodeDistrict(request.resource.data.postcode);
       // Owners can edit their own listing. Anyone else signed in may only
       // claim it: available -> claimed, stamped with the server's time, and
       // nothing else - so an already-claimed listing can't be re-claimed.
@@ -66,7 +73,11 @@ service cloud.firestore {
       // claimed what.
       allow update: if request.auth != null
                     && (
-                      request.auth.uid == resource.data.userId
+                      // (an owner edit may leave an old listing's postcode
+                      // as it is, but can't change it to a non-district)
+                      (request.auth.uid == resource.data.userId
+                       && (!('postcode' in request.resource.data.diff(resource.data).affectedKeys())
+                           || isPostcodeDistrict(request.resource.data.postcode)))
                       || (request.resource.data.diff(resource.data).affectedKeys()
                             .hasOnly(['status', 'claimedAt'])
                           && resource.data.status == 'available'

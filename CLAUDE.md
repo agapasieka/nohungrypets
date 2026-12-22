@@ -48,7 +48,8 @@ Plain static HTML/CSS/JS + Firebase. Read this before suggesting architecture ch
   `.github/owner-digest/archive-claimed.js` (all listings).
 
 ## Testing
-- **Rules tests: `tests/rules/`** (committed): stats/admin access and the claim limit.
+- **Rules tests: `tests/rules/`** (committed): stats/admin access, the claim limit, and the
+  listing postcode (district only, e.g. "DE14" — never a full postcode on a public listing).
   `cd tests/rules && npm ci && npm test` (starts the emulator; needs Java 21). CI runs them on
   every PR touching the rules (`firestore-rules-test.yml`) and again before the rules deploy,
   which stops on a failure. Add a test with every rules change.
