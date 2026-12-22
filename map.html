@@ -108,6 +108,10 @@
       border: 1px solid transparent;
       transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
       text-align: left; width: 100%; font-family: 'DM Sans', sans-serif;
+      /* The column is a fixed-height flex column: without this, cards shrink
+         to fit it (and their overflow:hidden clips the text) instead of the
+         column scrolling once there are more cards than fit. */
+      flex-shrink: 0;
     }
     .map-listing-card:hover,
     .map-listing-card.active {
