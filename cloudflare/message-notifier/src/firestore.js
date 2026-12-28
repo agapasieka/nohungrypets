@@ -1,6 +1,17 @@
 // Minimal Firestore REST client: just the four calls the notifier needs.
 // Admin (service account) access bypasses security rules, like firebase-admin.
 
+// Firestore timestamps have microsecond precision; Date keeps milliseconds.
+// Keep the original string so cursors round-trip exactly (otherwise a doc at
+// .123456 would sort after a cursor saved as .123 and be re-sent every run).
+export class FsTimestamp extends Date {
+  constructor(raw) {
+    super(raw);
+    this.raw = raw;
+  }
+}
+export const timestampString = (d) => (d instanceof FsTimestamp ? d.raw : d.toISOString());
+
 // Firestore REST wraps every value in a type tag, e.g. {integerValue: "3"}.
 // Note integers arrive as strings, so they must be converted.
 export function decodeValue(v) {
@@ -9,7 +20,7 @@ export function decodeValue(v) {
   if ('integerValue' in v) return Number(v.integerValue);
   if ('doubleValue' in v) return v.doubleValue;
   if ('booleanValue' in v) return v.booleanValue;
-  if ('timestampValue' in v) return new Date(v.timestampValue);
+  if ('timestampValue' in v) return new FsTimestamp(v.timestampValue);
   if ('nullValue' in v) return null;
   if ('arrayValue' in v) return (v.arrayValue.values || []).map(decodeValue);
   if ('mapValue' in v) return decodeFields(v.mapValue.fields || {});
@@ -52,13 +63,13 @@ export function createFirestore({ projectId, token, fetchImpl = fetch,
       }
     },
 
-    // Documents in `collection` with after < field <= before, oldest first,
-    // at most `limit`, returning only `fields` (keeps memory bounded even if
+    // One page of `collection`, ordered by (field, document id), starting
+    // just after `cursor` ({time, id}; id may be null), with field <= `upto`.
+    // Returns at most `limit` docs with only `fields` (bounds memory even if
     // members write huge or future-dated docs).
-    async queryUpdatedBetween(collection, field, after, before, { limit, fields }) {
-      const range = (op, d) => ({
-        fieldFilter: { field: { fieldPath: field }, op, value: { timestampValue: d.toISOString() } }
-      });
+    async queryPage(collection, field, cursor, upto, { limit, fields }) {
+      const startValues = [{ timestampValue: timestampString(cursor.time) }];
+      if (cursor.id) startValues.push({ referenceValue: `${root}/${collection}/${cursor.id}` });
       const rows = await call(`${base}:runQuery`, {
         method: 'POST',
         body: JSON.stringify({
@@ -66,12 +77,18 @@ export function createFirestore({ projectId, token, fetchImpl = fetch,
             from: [{ collectionId: collection }],
             select: { fields: fields.map((f) => ({ fieldPath: f })) },
             where: {
-              compositeFilter: {
-                op: 'AND',
-                filters: [range('GREATER_THAN', after), range('LESS_THAN_OR_EQUAL', before)]
+              fieldFilter: {
+                field: { fieldPath: field },
+                op: 'LESS_THAN_OR_EQUAL',
+                value: { timestampValue: timestampString(upto) }
               }
             },
-            orderBy: [{ field: { fieldPath: field }, direction: 'ASCENDING' }],
+            orderBy: [
+              { field: { fieldPath: field }, direction: 'ASCENDING' },
+              { field: { fieldPath: '__name__' }, direction: 'ASCENDING' }
+            ],
+            // before: false = start AFTER these values.
+            startAt: { values: startValues, before: false },
             limit
           }
         })
@@ -100,13 +117,12 @@ export function createFirestore({ projectId, token, fetchImpl = fetch,
       return result;
     },
 
-    // Set one timestamp field, creating the doc if needed (like set merge).
-    async setTimestamp(path, field, date) {
-      const mask = `updateMask.fieldPaths=${encodeURIComponent(field)}`;
-      await call(`${base}/${path}?${mask}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ fields: { [field]: { timestampValue: date.toISOString() } } })
-      });
+    // Store the notifier cursor, creating the doc if needed (like set merge).
+    async setCursor(path, { time, id }) {
+      const mask = ['lastCheck', 'lastDocId'].map((f) => `updateMask.fieldPaths=${f}`).join('&');
+      const fields = { lastCheck: { timestampValue: timestampString(time) } };
+      if (id) fields.lastDocId = { stringValue: id }; // omitted + masked = cleared
+      await call(`${base}/${path}?${mask}`, { method: 'PATCH', body: JSON.stringify({ fields }) });
     }
   };
 }

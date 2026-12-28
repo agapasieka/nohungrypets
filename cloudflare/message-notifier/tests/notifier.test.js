@@ -3,17 +3,21 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, createPublicKey, verify } from 'node:crypto';
 
 import { signJwt } from '../src/google-auth.js';
-import { decodeFields, createFirestore } from '../src/firestore.js';
+import { decodeFields, createFirestore, FsTimestamp } from '../src/firestore.js';
 import {
-  groupByRecipient,
-  computeCheckpoint,
   cleanText,
+  recipientsOf,
   runNotifier,
+  MAX_EMAILS_PER_RUN,
   MAX_RETRY_AGE_MS,
   QUERY_LIMIT,
-  MAX_EMAILS_PER_RUN,
-  FIRST_RUN_LOOKBACK_MS
+  FIRST_RUN_LOOKBACK_MS,
+  SETTLE_MS
 } from '../src/notify.js';
+
+const silent = { log() {}, error() {} };
+const t = (s) => new Date(`2026-12-28T10:${s}:00Z`);
+const NOW = t('30');
 
 // ---------- auth ----------
 
@@ -32,148 +36,222 @@ test('signJwt produces an RS256 JWT that verifies with the service account key',
   assert.equal(claims.aud, 'https://oauth2.googleapis.com/token');
   assert.equal(claims.scope, 'https://www.googleapis.com/auth/datastore');
   assert.equal(claims.exp - claims.iat, 3600);
-
-  const ok = verify('sha256', Buffer.from(`${h}.${c}`), createPublicKey(privateKey),
-    Buffer.from(s, 'base64url'));
-  assert.ok(ok, 'signature must verify');
+  assert.ok(verify('sha256', Buffer.from(`${h}.${c}`), createPublicKey(privateKey),
+    Buffer.from(s, 'base64url')), 'signature must verify');
 });
 
 // ---------- Firestore decoding ----------
 
-test('decodeFields handles the shapes conversations use (integers arrive as strings)', () => {
+test('decodeFields handles conversation shapes; integers arrive as strings', () => {
   const out = decodeFields({
     participants: { arrayValue: { values: [{ stringValue: 'a' }, { stringValue: 'b' }] } },
     unreadCount: { mapValue: { fields: { a: { integerValue: '2' }, b: { integerValue: '0' } } } },
-    lastUpdated: { timestampValue: '2026-12-28T10:00:00Z' },
-    relatedListingName: { stringValue: 'Dog food' },
-    gone: { nullValue: null }
+    lastUpdated: { timestampValue: '2026-12-28T10:00:00.123456Z' },
+    gone: { nullValue: null },
+    p: { arrayValue: {} },
+    m: { mapValue: {} }
   });
   assert.deepEqual(out.participants, ['a', 'b']);
   assert.strictEqual(out.unreadCount.a, 2);
   assert.ok(out.lastUpdated instanceof Date);
+  assert.equal(out.lastUpdated.raw, '2026-12-28T10:00:00.123456Z', 'microseconds kept');
   assert.equal(out.gone, null);
+  assert.deepEqual([out.p, out.m], [[], {}]);
 });
 
-test('empty arrays and maps decode without crashing', () => {
-  const out = decodeFields({ p: { arrayValue: {} }, m: { mapValue: {} } });
-  assert.deepEqual(out, { p: [], m: {} });
+// ---------- text cleaning ----------
+
+test('cleanText strips newlines, invisible chars and every kind of link', () => {
+  assert.equal(cleanText('Hi\n\nClick https://evil.example/login now\u0007', 100), 'Hi Click [link] now');
+  for (const link of ['www.evil.example', 'evil.com/login', 'ftp://x', 'hxxp://y', 'evil\u200b.com',
+    'ｅｖｉｌ．ｃｏｍ', 'évil.cöm', 'evil。com', 'mailto:x@y.co', 'javascript:/x']) {
+    assert.equal(cleanText(`go ${link} now`, 100), 'go [link] now', link);
+  }
+  assert.equal(cleanText({ not: 'a string' }, 100), '');
+  assert.equal(cleanText('x'.repeat(500), 60).length, 60);
+  assert.equal(cleanText('Is the 2.5kg bag still free? e.g. today', 100),
+    'Is the 2.5kg bag still free? e.g. today', 'normal text untouched');
 });
 
-// ---------- grouping & checkpoint ----------
-
-const t = (s) => new Date(`2026-12-28T10:${s}:00Z`);
-
-test('groupByRecipient only includes participants with unread > 0', () => {
-  const { byRecipient: g } = groupByRecipient([
-    { id: 'c1', data: { participants: ['a', 'b'], unreadCount: { a: 1, b: 0 },
-      relatedListingName: 'Cat food', lastMessage: '  hi  ', lastUpdated: t('01') } },
-    { id: 'c2', data: { participants: ['a', 'c'], unreadCount: { a: 3 }, lastUpdated: t('02') } }
-  ], t('30'));
-  assert.deepEqual([...g.keys()], ['a']);
-  assert.deepEqual(g.get('a').items, [
-    { about: '"Cat food"', preview: 'hi' },
-    { about: 'a listing', preview: '' }
-  ]);
-  assert.equal(g.get('a').times.length, 2);
+test('cleanText is fast on huge hostile input (no regex blow-up)', () => {
+  const start = performance.now();
+  for (const s of ['a'.repeat(1e6), 'a.'.repeat(5e5), 'a:'.repeat(5e5), ' '.repeat(1e6)]) cleanText(s, 100);
+  assert.ok(performance.now() - start < 100, `took ${performance.now() - start} ms`);
 });
 
-test('computeCheckpoint holds just before the earliest failure', () => {
-  const now = t('30');
-  assert.equal(computeCheckpoint(now, []), now);
-  assert.equal(computeCheckpoint(now, [t('05'), t('02')]).getTime(), t('02').getTime() - 1);
+// ---------- conversation validation ----------
+
+test('only two-person conversations with uid-shaped participants count', () => {
+  const ok = { participants: ['ok_uid-1', 'other'], unreadCount: { 'ok_uid-1': 1 } };
+  assert.deepEqual(recipientsOf(ok), ['ok_uid-1']);
+  for (const participants of [['a/b', 'c'], ['__name__', 'c'], [42, 'c'], ['v1', 'v2', 'v3'],
+    ['c', 'c'], ['c'], 'not-an-array', undefined]) {
+    assert.equal(recipientsOf({ participants, unreadCount: { c: 1 } }), null, JSON.stringify(participants));
+  }
+  assert.deepEqual(recipientsOf({ participants: ['a', 'b'], unreadCount: 'nope' }), []);
 });
 
-// ---------- full run with fakes ----------
+// ---------- full runs against an in-memory Firestore ----------
 
-function fakeDb({ meta = null, conversations = [], users = {}, batchFails = false }) {
-  const calls = { setTimestamp: [], queryAfter: null };
+// Behaves like the real queryPage: ordered by (lastUpdated, id), resumes
+// strictly after the cursor, capped at `upto` and `limit`.
+function memoryDb({ conversations = [], users = {}, meta = null, batchFails = false }) {
+  const state = { meta, writes: 0 };
   return {
-    calls,
-    async getDoc() { return meta; },
-    async queryUpdatedBetween(_c, _f, after) { calls.queryAfter = after; return conversations; },
+    state,
+    async getDoc() { return state.meta; },
+    async queryPage(_c, _f, cursor, upto, { limit }) {
+      const after = (c) => c.data.lastUpdated > cursor.time ||
+        (cursor.id !== null && +c.data.lastUpdated === +cursor.time && c.id > cursor.id);
+      return conversations
+        .filter((c) => after(c) && c.data.lastUpdated <= upto)
+        .sort((a, b) => a.data.lastUpdated - b.data.lastUpdated || (a.id < b.id ? -1 : 1))
+        .slice(0, limit);
+    },
     async batchGet(_c, ids) {
       if (batchFails) throw new Error('boom');
       return new Map(ids.map((id) => [id, users[id] ?? null]));
     },
-    async setTimestamp(path, field, date) { calls.setTimestamp.push({ path, field, date }); }
+    async setCursor(_p, { time, id }) { state.writes++; state.meta = { lastCheck: time, lastDocId: id }; }
   };
 }
-const quiet = { log() {}, error() {} };
-const conv = (uid, when) => ({ id: uid, data: { participants: [uid, 'sender'],
-  unreadCount: { [uid]: 1, sender: 0 }, lastUpdated: when } });
-
-test('first run looks back 15 minutes and advances checkpoint to now', async () => {
-  const now = t('30');
-  const db = fakeDb({});
-  await runNotifier({ spacingMs: 0, db, sendEmail: async () => {}, now, log: quiet });
-  assert.equal(db.calls.queryAfter.getTime(), now.getTime() - FIRST_RUN_LOOKBACK_MS);
-  assert.deepEqual(db.calls.setTimestamp, [{ path: '_meta/messageNotifier', field: 'lastCheck', date: now }]);
-});
-
-test('emails members with unread messages; skips members with no email', async () => {
-  const now = t('30');
+const conv = (id, uid, when, extra = {}) => ({ id, data: { participants: [uid, 'sender'],
+  unreadCount: { [uid]: 1, sender: 0 }, lastUpdated: when, ...extra } });
+const run = (db, opts = {}) => {
   const sent = [];
-  const db = fakeDb({
-    meta: { lastCheck: t('00') },
-    conversations: [conv('a', t('05')), conv('nomail', t('06'))],
-    users: { a: { email: 'a@example.com' }, nomail: { email: '' } }
+  return runNotifier({ db, now: NOW, log: silent, spacingMs: 0,
+    sendEmail: async (to, subject, text) => { sent.push({ to, subject, text }); }, ...opts })
+    .then((r) => ({ ...r, sent }));
+};
+
+test('first run looks back 15 minutes and ignores the last few seconds', async () => {
+  let seen;
+  const db = memoryDb({});
+  db.queryPage = async (_c, _f, cursor, upto) => { seen = { cursor, upto }; return []; };
+  await run(db);
+  assert.equal(seen.cursor.time.getTime(), NOW.getTime() - FIRST_RUN_LOOKBACK_MS);
+  assert.equal(seen.upto.getTime(), NOW.getTime() - SETTLE_MS, 'future-dated docs excluded');
+  assert.equal(db.state.writes, 0, 'nothing read = cursor unchanged, no write');
+});
+
+test('emails unread members once, skips no-email and bad conversations, then advances', async () => {
+  const db = memoryDb({
+    meta: { lastCheck: t('00'), lastDocId: null },
+    conversations: [
+      conv('c1', 'alice', t('05'), { relatedListingName: 'Cat food', lastMessage: ' still free? ' }),
+      conv('c2', 'nomail', t('06')),
+      { id: 'c3', data: { participants: ['x', 'y', 'z'], unreadCount: { x: 1 }, lastUpdated: t('07') } }
+    ],
+    users: { alice: { email: 'alice@x.com' }, nomail: {} }
   });
-  const r = await runNotifier({ spacingMs: 0, db, sendEmail: async (to, s) => sent.push([to, s]), now, log: quiet });
-  assert.equal(db.calls.queryAfter.getTime(), t('00').getTime());
-  assert.deepEqual(sent, [['a@example.com', '🐾 1 new message on NoHungryPets']]);
-  assert.equal(r.checkpoint, now, 'no-email skip must not hold the checkpoint');
+  const r = await run(db);
+  assert.deepEqual(r.sent.map((s) => s.to), ['alice@x.com']);
+  assert.equal(r.sent[0].subject, '🐾 1 new message on NoHungryPets');
+  assert.match(r.sent[0].text, /"Cat food" — still free\?/);
+  assert.deepEqual(db.state.meta, { lastCheck: t('07'), lastDocId: 'c3' });
+  assert.equal((await run(db)).sent.length, 0, 'second run: nothing new, nothing re-sent');
 });
 
-test('a failed send holds the checkpoint so the message is retried', async () => {
-  const now = t('30');
-  const db = fakeDb({
-    meta: { lastCheck: t('00') },
-    conversations: [conv('a', t('05')), conv('b', t('09'))],
-    users: { a: { email: 'a@x.com' }, b: { email: 'b@x.com' } }
+test('a retryable send failure holds the cursor before that conversation', async () => {
+  const db = memoryDb({
+    meta: { lastCheck: t('00'), lastDocId: null },
+    conversations: [conv('c1', 'a', t('05')), conv('c2', 'b', t('09')), conv('c3', 'c', t('10'))],
+    users: { a: { email: 'a@x.com' }, b: { email: 'b@x.com' }, c: { email: 'c@x.com' } }
   });
-  const r = await runNotifier({ spacingMs: 0, db, now, log: quiet,
-    sendEmail: async (to) => { if (to === 'b@x.com') throw new Error('Resend 500'); } });
-  assert.equal(r.sent, 1);
-  assert.equal(r.checkpoint.getTime(), t('09').getTime() - 1);
+  await run(db, { sendEmail: async (to) => {
+    if (to === 'b@x.com') { const e = new Error('Resend 500'); e.status = 500; throw e; }
+  } });
+  assert.deepEqual(db.state.meta, { lastCheck: t('05'), lastDocId: 'c1' }, 'retry from c2');
 });
 
-test('user read failure retries everyone and sends nothing', async () => {
-  const now = t('30');
-  let sends = 0;
-  const db = fakeDb({ meta: { lastCheck: t('00') }, conversations: [conv('a', t('05'))], batchFails: true });
-  const r = await runNotifier({ spacingMs: 0, db, sendEmail: async () => sends++, now, log: quiet });
-  assert.equal(sends, 0);
-  assert.equal(r.checkpoint.getTime(), t('05').getTime() - 1);
+test('permanent Resend 4xx does not hold the cursor; 429 and 5xx do', async () => {
+  for (const [status, holds] of [[422, false], [403, false], [429, true], [500, true]]) {
+    const db = memoryDb({ meta: { lastCheck: t('00'), lastDocId: null },
+      conversations: [conv('c1', 'a', t('05'))], users: { a: { email: 'a@x.com' } } });
+    await run(db, { sendEmail: async () => { const e = new Error('x'); e.status = status; throw e; } });
+    assert.equal(db.state.writes === 0, holds, `status ${status}`);
+  }
 });
 
-test('recipients over the per-run cap are deferred, not lost', async () => {
-  const now = t('59');
+test('user lookup failure sends nothing and retries everything', async () => {
+  const db = memoryDb({ meta: { lastCheck: t('00'), lastDocId: null },
+    conversations: [conv('c1', 'a', t('05'))], batchFails: true });
+  const r = await run(db);
+  assert.equal(r.sent.length, 0);
+  assert.equal(db.state.writes, 0);
+});
+
+test('failures older than the retry age are given up on', async () => {
+  const old = new Date(NOW.getTime() - MAX_RETRY_AGE_MS - 1000);
+  const db = memoryDb({ meta: { lastCheck: new Date(old - 1000), lastDocId: null },
+    conversations: [conv('c1', 'a', old)], users: { a: { email: 'a@x.com' } } });
+  await run(db, { sendEmail: async () => { throw new Error('Resend 500'); } });
+  assert.deepEqual(db.state.meta, { lastCheck: old, lastDocId: 'c1' });
+});
+
+// Run repeatedly until done; returns every address emailed, in order.
+async function drain(db, runs = 20) {
+  const all = [];
+  for (let i = 0; i < runs; i++) {
+    const r = await run(db, { now: new Date(NOW.getTime() + i * 600000) });
+    all.push(...r.sent.map((s) => s.to));
+    if (r.checked === 0) break;
+  }
+  return all;
+}
+
+test('over the email cap: later runs finish the rest, nobody gets a repeat', async () => {
+  const n = MAX_EMAILS_PER_RUN + 5;
   const conversations = [];
   const users = {};
-  for (let i = 0; i < MAX_EMAILS_PER_RUN + 5; i++) {
-    const when = new Date(t('00').getTime() + i * 1000);
-    conversations.push(conv(`u${i}`, when));
+  for (let i = 0; i < n; i++) {
+    conversations.push(conv(`c${String(i).padStart(3, '0')}`, `u${i}`, new Date(t('00').getTime() + (i + 1) * 1000)));
     users[`u${i}`] = { email: `u${i}@x.com` };
   }
-  const sent = [];
-  const db = fakeDb({ meta: { lastCheck: t('00') }, conversations, users });
-  const r = await runNotifier({ spacingMs: 0, db, sendEmail: async (to) => sent.push(to), now, log: quiet });
-  assert.equal(sent.length, MAX_EMAILS_PER_RUN);
-  // Checkpoint holds before the first deferred conversation (index = cap).
-  const firstDeferred = t('00').getTime() + MAX_EMAILS_PER_RUN * 1000;
-  assert.equal(r.checkpoint.getTime(), firstDeferred - 1);
+  const db = memoryDb({ meta: { lastCheck: t('00'), lastDocId: null }, conversations, users });
+  const first = await run(db);
+  assert.equal(first.sent.length, MAX_EMAILS_PER_RUN);
+  const all = [...first.sent.map((s) => s.to), ...(await drain(db))];
+  assert.equal(all.length, n);
+  assert.equal(new Set(all).size, n, 'nobody emailed twice');
+});
+
+test('identical timestamps (hostile or not) still make progress without repeats', async () => {
+  // More than a page and more than the email cap, all at the same instant.
+  const n = QUERY_LIMIT + MAX_EMAILS_PER_RUN + 7;
+  const same = t('05');
+  const conversations = [];
+  const users = {};
+  for (let i = 0; i < n; i++) {
+    conversations.push(conv(`c${String(i).padStart(3, '0')}`, `u${i}`, same));
+    users[`u${i}`] = { email: `u${i}@x.com` };
+  }
+  const db = memoryDb({ meta: { lastCheck: t('00'), lastDocId: null }, conversations, users });
+  const all = await drain(db);
+  assert.equal(all.length, n, 'everyone emailed');
+  assert.equal(new Set(all).size, n, 'nobody emailed twice');
+});
+
+test('sends are spaced out to respect Resend rate limits', async () => {
+  const db = memoryDb({ meta: { lastCheck: t('00'), lastDocId: null },
+    conversations: [conv('c1', 'a', t('01')), conv('c2', 'b', t('02')), conv('c3', 'c', t('03'))],
+    users: { a: { email: 'a@x.com' }, b: { email: 'b@x.com' }, c: { email: 'c@x.com' } } });
+  const stamps = [];
+  await run(db, { spacingMs: 50, sendEmail: async () => stamps.push(performance.now()) });
+  assert.equal(stamps.length, 3);
+  assert.ok(stamps[1] - stamps[0] >= 45 && stamps[2] - stamps[1] >= 45, 'gaps between sends');
 });
 
 // ---------- REST client request shapes ----------
 
-test('Firestore client sends the right REST requests', async () => {
+test('Firestore client sends the right REST requests and keeps microseconds', async () => {
   const reqs = [];
   const fetchImpl = async (url, init) => {
     reqs.push({ url, init });
     if (url.endsWith(':runQuery')) {
       return Response.json([
         { document: { name: 'projects/p/databases/(default)/documents/conversations/c1',
-          fields: { participants: { arrayValue: { values: [{ stringValue: 'a' }] } } } } },
+          fields: { lastUpdated: { timestampValue: '2026-12-28T10:00:00.123456Z' } } } },
         { readTime: 'x' }
       ]);
     }
@@ -190,147 +268,33 @@ test('Firestore client sends the right REST requests', async () => {
   const db = createFirestore({ projectId: 'p', token: 'tok', fetchImpl });
 
   assert.equal(await db.getDoc('_meta/messageNotifier'), null, '404 means missing doc');
-  const rows = await db.queryUpdatedBetween('conversations', 'lastUpdated',
-    new Date('2026-12-28T10:00:00Z'), new Date('2026-12-28T11:00:00Z'), { limit: 5, fields: ['participants'] });
-  assert.deepEqual(rows, [{ id: 'c1', data: { participants: ['a'] } }]);
+  const rows = await db.queryPage('conversations', 'lastUpdated',
+    { time: new FsTimestamp('2026-12-28T09:00:00.000001Z'), id: 'c0' },
+    new Date('2026-12-28T11:00:00Z'), { limit: 5, fields: ['participants'] });
+  assert.equal(rows[0].id, 'c1');
   const users = await db.batchGet('users', ['a', 'z']);
   assert.deepEqual(users.get('a'), { email: 'a@x.com' });
   assert.equal(users.get('z'), null);
-  await db.setTimestamp('_meta/messageNotifier', 'lastCheck', new Date('2026-12-28T10:00:00Z'));
+  await db.setCursor('_meta/messageNotifier', { time: rows[0].data.lastUpdated, id: 'c1' });
+  await db.setCursor('_meta/messageNotifier', { time: new Date('2026-12-28T10:00:00Z'), id: null });
 
+  assert.equal(reqs[0].init.headers.Authorization, 'Bearer tok');
   const q = JSON.parse(reqs[1].init.body).structuredQuery;
-  const [lo, hi] = q.where.compositeFilter.filters.map((f) => f.fieldFilter);
-  assert.deepEqual([lo.op, lo.value.timestampValue], ['GREATER_THAN', '2026-12-28T10:00:00.000Z']);
-  assert.deepEqual([hi.op, hi.value.timestampValue], ['LESS_THAN_OR_EQUAL', '2026-12-28T11:00:00.000Z']);
+  assert.deepEqual(q.where.fieldFilter.op, 'LESS_THAN_OR_EQUAL');
+  assert.deepEqual(q.orderBy.map((o) => o.field.fieldPath), ['lastUpdated', '__name__']);
+  assert.deepEqual(q.startAt, { before: false, values: [
+    { timestampValue: '2026-12-28T09:00:00.000001Z' },
+    { referenceValue: 'projects/p/databases/(default)/documents/conversations/c0' }] });
   assert.equal(q.limit, 5);
   assert.deepEqual(q.select.fields, [{ fieldPath: 'participants' }]);
-  assert.deepEqual(q.orderBy, [{ field: { fieldPath: 'lastUpdated' }, direction: 'ASCENDING' }]);
   assert.deepEqual(JSON.parse(reqs[2].init.body).documents,
     ['projects/p/databases/(default)/documents/users/a', 'projects/p/databases/(default)/documents/users/z']);
-  assert.match(reqs[3].url, /_meta\/messageNotifier\?updateMask\.fieldPaths=lastCheck$/);
-  assert.equal(reqs[3].init.method, 'PATCH');
-  assert.equal(reqs[0].init.headers.Authorization, 'Bearer tok');
-});
 
-// ---------- hardening (member-written conversation data) ----------
-
-const silent = { log() {}, error() {} };
-
-test('cleanText strips newlines, control chars and links, and caps length', () => {
-  assert.equal(cleanText('Hi\n\nClick https://evil.example/login now\u0007', 100), 'Hi Click [link] now');
-  assert.equal(cleanText('see www.evil.example', 100), 'see [link]');
-  assert.equal(cleanText('go to evil.com/login', 100), 'go to [link]');
-  assert.equal(cleanText('ftp://x and hxxp://y', 100), '[link] and [link]');
-  assert.equal(cleanText('evil\u200b.com', 100), '[link]', 'zero-width chars removed first');
-  assert.equal(cleanText('ｅｖｉｌ．ｃｏｍ', 100), '[link]', 'full-width folded by NFKC');
-  assert.equal(cleanText('Is the 2.5kg bag still free? e.g. today', 100),
-    'Is the 2.5kg bag still free? e.g. today', 'normal text untouched');
-  assert.equal(cleanText({ not: 'a string' }, 100), '');
-  assert.equal(cleanText('x'.repeat(500), 60).length, 60);
-});
-
-test('future-dated conversations are ignored (no every-run email flood)', () => {
-  const { byRecipient: g } = groupByRecipient([
-    { id: 'future', data: { participants: ['a'], unreadCount: { a: 1 },
-      lastUpdated: new Date('2100-01-01T00:00:00Z') } },
-    { id: 'nodate', data: { participants: ['a'], unreadCount: { a: 1 } } }
-  ], t('30'), silent);
-  assert.equal(g.size, 0);
-});
-
-test('only real two-person conversations with uid-shaped participants count', () => {
-  const { byRecipient: g } = groupByRecipient([
-    { id: 'ok', data: { participants: ['ok_uid-1', 'other'], unreadCount: { 'ok_uid-1': 1 },
-      lastMessage: { evil: true }, relatedListingName: ['x'], lastUpdated: t('01') } },
-    { id: 'slash', data: { participants: ['a/b', 'c'], unreadCount: { 'a/b': 1, c: 1 }, lastUpdated: t('02') } },
-    { id: 'reserved', data: { participants: ['__name__', 'c'], unreadCount: { c: 1 }, lastUpdated: t('02') } },
-    { id: 'number', data: { participants: [42, 'c'], unreadCount: { c: 1 }, lastUpdated: t('02') } },
-    { id: 'mass', data: { participants: ['v1', 'v2', 'v3'], unreadCount: { v1: 1, v2: 1, v3: 1 },
-      lastUpdated: t('03') } },
-    { id: 'solo', data: { participants: ['c', 'c'], unreadCount: { c: 1 }, lastUpdated: t('03') } },
-    { id: 'shape', data: { participants: 'not-an-array', unreadCount: 'nope', lastUpdated: t('04') } }
-  ], t('30'), silent);
-  assert.deepEqual([...g.keys()], ['ok_uid-1']);
-  assert.deepEqual(g.get('ok_uid-1').items, [{ about: 'a listing', preview: '' }]);
-});
-
-test('checkpoint never moves past now and drops failures older than the retry age', () => {
-  const now = t('30');
-  assert.equal(computeCheckpoint(now, [new Date('2100-01-01')]).getTime(), now.getTime());
-  const stale = new Date(now.getTime() - MAX_RETRY_AGE_MS - 1);
-  assert.equal(computeCheckpoint(now, [stale]), now, 'stale failure is given up on');
-});
-
-test('permanent Resend 4xx does not hold the checkpoint; 429 and 5xx do', async () => {
-  const now = t('30');
-  const mk = (status) => async () => { const e = new Error(`Resend ${status}`); e.status = status; throw e; };
-  for (const [status, holds] of [[422, false], [403, false], [429, true], [500, true]]) {
-    const db = fakeDb({ meta: { lastCheck: t('00') }, conversations: [conv('a', t('05'))],
-      users: { a: { email: 'a@x.com' } } });
-    const r = await runNotifier({ spacingMs: 0, db, sendEmail: mk(status), now, log: silent });
-    assert.equal(r.checkpoint.getTime() !== now.getTime(), holds, `status ${status}`);
-  }
-});
-
-test('over-cap: the next run emails only the deferred members, no repeats', async () => {
-  const conversations = [];
-  const users = {};
-  for (let i = 0; i < MAX_EMAILS_PER_RUN + 5; i++) {
-    conversations.push(conv(`u${i}`, new Date(t('00').getTime() + (i + 1) * 1000)));
-    users[`u${i}`] = { email: `u${i}@x.com` };
-  }
-  let meta = { lastCheck: t('00') };
-  const db = {
-    async getDoc() { return meta; },
-    async queryUpdatedBetween(_c, _f, after, before, { limit }) {
-      return conversations.filter((c) => c.data.lastUpdated > after && c.data.lastUpdated <= before)
-        .sort((a, b) => a.data.lastUpdated - b.data.lastUpdated).slice(0, limit);
-    },
-    async batchGet(_c, ids) { return new Map(ids.map((id) => [id, users[id]])); },
-    async setTimestamp(_p, _f, date) { meta = { lastCheck: date }; }
-  };
-  const first = [], second = [];
-  await runNotifier({ spacingMs: 0, db, now: t('30'), log: silent, sendEmail: async (to) => first.push(to) });
-  await runNotifier({ spacingMs: 0, db, now: t('40'), log: silent, sendEmail: async (to) => second.push(to) });
-  assert.equal(first.length, MAX_EMAILS_PER_RUN);
-  assert.equal(second.length, 5);
-  assert.equal(new Set([...first, ...second]).size, MAX_EMAILS_PER_RUN + 5, 'nobody emailed twice');
-});
-
-test('sends are spaced out to respect Resend rate limits', async () => {
-  const db = fakeDb({ meta: { lastCheck: t('00') },
-    conversations: [conv('a', t('01')), conv('b', t('02')), conv('c', t('03'))],
-    users: { a: { email: 'a@x.com' }, b: { email: 'b@x.com' }, c: { email: 'c@x.com' } } });
-  const stamps = [];
-  await runNotifier({ spacingMs: 50, db, now: t('30'), log: silent,
-    sendEmail: async () => stamps.push(performance.now()) });
-  assert.equal(stamps.length, 3);
-  assert.ok(stamps[1] - stamps[0] >= 45 && stamps[2] - stamps[1] >= 45, 'gaps between sends');
-});
-
-test('a full read page holds back its last conversation; nothing is skipped or repeated', async () => {
-  // QUERY_LIMIT + 10 conversations, each with its own recipient pair.
-  const conversations = [];
-  const users = {};
-  for (let i = 0; i < QUERY_LIMIT + 10; i++) {
-    conversations.push(conv(`r${i}`, new Date(t('00').getTime() + (i + 1) * 1000)));
-    users[`r${i}`] = { email: `r${i}@x.com` };
-  }
-  let meta = { lastCheck: t('00') };
-  const db = {
-    async getDoc() { return meta; },
-    async queryUpdatedBetween(_c, _f, after, before, { limit }) {
-      return conversations.filter((c) => c.data.lastUpdated > after && c.data.lastUpdated <= before)
-        .sort((a, b) => a.data.lastUpdated - b.data.lastUpdated).slice(0, limit);
-    },
-    async batchGet(_c, ids) { return new Map(ids.map((id) => [id, users[id]])); },
-    async setTimestamp(_p, _f, date) { meta = { lastCheck: date }; }
-  };
-  const all = [];
-  for (let run = 0; run < 10 && all.length < QUERY_LIMIT + 10; run++) {
-    await runNotifier({ spacingMs: 0, db, now: new Date(t('59').getTime() + run * 600000), log: silent,
-      sendEmail: async (to) => all.push(to) });
-  }
-  assert.equal(all.length, QUERY_LIMIT + 10, 'everyone emailed eventually');
-  assert.equal(new Set(all).size, all.length, 'nobody emailed twice');
+  const w1 = reqs[3];
+  assert.equal(w1.init.method, 'PATCH');
+  assert.match(w1.url, /\?updateMask\.fieldPaths=lastCheck&updateMask\.fieldPaths=lastDocId$/);
+  assert.deepEqual(JSON.parse(w1.init.body).fields, {
+    lastCheck: { timestampValue: '2026-12-28T10:00:00.123456Z' }, lastDocId: { stringValue: 'c1' } });
+  assert.deepEqual(JSON.parse(reqs[4].init.body).fields,
+    { lastCheck: { timestampValue: '2026-12-28T10:00:00.000Z' } }, 'no id = lastDocId cleared');
 });

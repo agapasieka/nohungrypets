@@ -10,16 +10,26 @@ check the real figure under the Worker's Metrics after deploy), at most
 5 + 40 subrequests per run (limit 50).
 
 ## How it works
-Same logic and checkpoint (`_meta/messageNotifier.lastCheck`) as the old
-Node job, but without `firebase-admin` (it doesn't run on Workers):
+Same emails as the old Node job, but without `firebase-admin` (it doesn't run
+on Workers):
 
 - `src/google-auth.js` signs a service-account JWT with WebCrypto and swaps it
   for a Google access token.
-- `src/firestore.js` is a tiny Firestore REST client (get, runQuery, batchGet,
-  patch).
-- `src/notify.js` holds the logic. A failed or over-cap send holds the
-  checkpoint, so the next run retries it: a message is never lost, though a
-  retry may send a duplicate.
+- `src/firestore.js` is a tiny Firestore REST client (get, a cursor-paged
+  query, batchGet, patch). Timestamps keep Firestore's microseconds so the
+  cursor round-trips exactly.
+- `src/notify.js` holds the logic. Progress is a cursor
+  `(lastUpdated, conversation id)` in `_meta/messageNotifier`
+  (`lastCheck`, `lastDocId`). Each run reads up to 50 conversations after it,
+  oldest first, emails at most 40 members, and moves the cursor to the last
+  conversation handled. Ties on time still make progress (ordered by id too).
+  A retryable failure holds the cursor before that conversation (a retry may
+  re-send to others after it, never loses one); retries stop after 24 h.
+
+Conversation data is member-written and the rules don't validate it yet, so
+the Worker only trusts two-person conversations with uid-shaped participants,
+ignores anything dated in the future, strips links and invisible characters
+from previews, and paces sends for Resend's rate limit.
 
 No fetch handler and `workers_dev = false`: there is no public URL.
 

@@ -6,85 +6,114 @@
 // service account does.
 import assert from 'node:assert/strict';
 import { createFirestore } from '../src/firestore.js';
-import { runNotifier } from '../src/notify.js';
+import { runNotifier, QUERY_LIMIT, MAX_EMAILS_PER_RUN } from '../src/notify.js';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
 const origin = `http://${host}`;
-const projectId = 'demo-nhp';
-const db = createFirestore({ projectId, token: 'owner', origin });
-const docs = `${origin}/v1/projects/${projectId}/databases/(default)/documents`;
+const quiet = { log() {}, error() {} };
 
-async function seed(path, fields) {
-  const res = await fetch(`${docs}/${path}`, {
-    method: 'PATCH',
-    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fields })
-  });
-  assert.ok(res.ok, `seed ${path}: ${res.status} ${await res.text()}`);
+function project(projectId) {
+  const docs = `${origin}/v1/projects/${projectId}/databases/(default)/documents`;
+  return {
+    db: createFirestore({ projectId, token: 'owner', origin }),
+    async seed(path, fields) {
+      const res = await fetch(`${docs}/${path}`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields })
+      });
+      assert.ok(res.ok, `seed ${path}: ${res.status} ${await res.text()}`);
+    }
+  };
 }
-const ts = (d) => ({ timestampValue: d.toISOString() });
+const ts = (iso) => ({ timestampValue: iso });
 const str = (s) => ({ stringValue: s });
+const pair = (a, b) => ({ arrayValue: { values: [str(a), str(b)] } });
+const unread = (counts) => ({ mapValue: { fields: Object.fromEntries(
+  Object.entries(counts).map(([k, v]) => [k, { integerValue: String(v) }])) } });
+const runOnce = async (db, now) => {
+  const sent = [];
+  const r = await runNotifier({ db, now, spacingMs: 0, log: quiet,
+    sendEmail: async (to, subject, text) => sent.push({ to, subject, text }) });
+  return { ...r, sent };
+};
 
 const now = new Date();
-const mins = (m) => new Date(now.getTime() - m * 60000);
+const minsAgo = (m) => new Date(now.getTime() - m * 60000).toISOString();
 
-await seed('_meta/messageNotifier', { lastCheck: ts(mins(20)) });
-await seed('users/alice', { email: str('alice@example.com') });
-await seed('users/bob', { email: str('bob@example.com') });
-await seed('users/nomail', { displayName: str('No Mail') });
-// New, unread for alice (bob has read it).
-await seed('conversations/c1', {
-  participants: { arrayValue: { values: [str('alice'), str('bob')] } },
-  unreadCount: { mapValue: { fields: { alice: { integerValue: '2' }, bob: { integerValue: '0' } } } },
-  relatedListingName: str('Cat biscuits'),
-  lastMessage: str('Still available?'),
-  lastUpdated: ts(mins(5))
-});
-// New, unread for a member with no email: skipped, doesn't hold checkpoint.
-await seed('conversations/c2', {
-  participants: { arrayValue: { values: [str('nomail'), str('bob')] } },
-  unreadCount: { mapValue: { fields: { nomail: { integerValue: '1' } } } },
-  lastUpdated: ts(mins(4))
-});
-// Group conversation (3 people): not a real conversation, skipped.
-await seed('conversations/c4', {
-  participants: { arrayValue: { values: [str('alice'), str('bob'), str('nomail')] } },
-  unreadCount: { mapValue: { fields: { bob: { integerValue: '1' } } } },
-  lastUpdated: ts(mins(3))
-});
-// Future-dated: excluded by the query's upper bound.
-await seed('conversations/c5', {
-  participants: { arrayValue: { values: [str('alice'), str('bob')] } },
-  unreadCount: { mapValue: { fields: { bob: { integerValue: '1' } } } },
-  lastUpdated: { timestampValue: '2100-01-01T00:00:00Z' }
-});
-// Old (before lastCheck): must not be emailed again.
-await seed('conversations/c3', {
-  participants: { arrayValue: { values: [str('bob'), str('alice')] } },
-  unreadCount: { mapValue: { fields: { bob: { integerValue: '1' } } } },
-  lastUpdated: ts(mins(60))
-});
+// ---- 1. Normal flow, microsecond timestamps, hostile docs ----
+{
+  const { db, seed } = project('demo-nhp');
+  await seed('_meta/messageNotifier', { lastCheck: ts(minsAgo(20)) });
+  await seed('users/alice', { email: str('alice@example.com') });
+  await seed('users/bob', { email: str('bob@example.com') });
+  await seed('users/nomail', { displayName: str('No Mail') });
+  // Microsecond timestamp, like serverTimestamp() writes.
+  const micro = minsAgo(5).replace(/\.(\d{3})Z$/, '.$1456Z');
+  await seed('conversations/c1', { participants: pair('alice', 'bob'), unreadCount: unread({ alice: 2, bob: 0 }),
+    relatedListingName: str('Cat biscuits'), lastMessage: str('Still available? see evil.com/x'),
+    lastUpdated: ts(micro) });
+  await seed('conversations/c2', { participants: pair('nomail', 'bob'), unreadCount: unread({ nomail: 1 }),
+    lastUpdated: ts(minsAgo(4)) });
+  await seed('conversations/c4', { participants: { arrayValue: { values: [str('alice'), str('bob'), str('nomail')] } },
+    unreadCount: unread({ bob: 1 }), lastUpdated: ts(minsAgo(3)) });
+  await seed('conversations/c5', { participants: pair('alice', 'bob'), unreadCount: unread({ bob: 1 }),
+    lastUpdated: ts('2100-01-01T00:00:00Z') });
+  await seed('conversations/c3', { participants: pair('bob', 'alice'), unreadCount: unread({ bob: 1 }),
+    lastUpdated: ts(minsAgo(60)) });
 
-const sent = [];
-const r = await runNotifier({ db, now, spacingMs: 0, sendEmail: async (to, subject, text) => sent.push({ to, subject, text }) });
+  const r = await runOnce(db, now);
+  assert.equal(r.checked, 3, 'c1, c2, c4 only (not old c3, not future c5)');
+  assert.deepEqual(r.sent.map((s) => s.to), ['alice@example.com']);
+  assert.match(r.sent[0].text, /"Cat biscuits" — Still available\? see \[link\]/);
 
-assert.equal(r.checked, 3, 'query should return c1, c2, c4 (not old c3 or future c5)');
-assert.deepEqual(sent.map((s) => s.to), ['alice@example.com']);
-assert.equal(sent[0].subject, '🐾 1 new message on NoHungryPets');
-assert.match(sent[0].text, /"Cat biscuits" — Still available\?/);
+  const meta = await db.getDoc('_meta/messageNotifier');
+  assert.equal(meta.lastDocId, 'c4');
+  const again = await runOnce(db, new Date());
+  assert.equal(again.checked, 0, 'cursor resumes after c4');
+  assert.equal(again.sent.length, 0);
+}
 
-const meta = await db.getDoc('_meta/messageNotifier');
-assert.equal(meta.lastCheck.getTime(), now.getTime(), 'checkpoint advanced to now');
+// ---- 2. Microsecond cursor round-trip: the cursor doc itself is not re-read ----
+{
+  const { db, seed } = project('demo-nhp-micro');
+  const t1 = minsAgo(5).replace(/\.(\d{3})Z$/, '.$1999Z'); // .xyz999 > .xyz in ms terms
+  await seed('_meta/messageNotifier', { lastCheck: ts(minsAgo(10)) });
+  await seed('users/alice', { email: str('alice@example.com') });
+  await seed('conversations/m1', { participants: pair('alice', 'bob'), unreadCount: unread({ alice: 1 }),
+    lastUpdated: ts(t1) });
+  assert.equal((await runOnce(db, now)).sent.length, 1);
+  const meta = await db.getDoc('_meta/messageNotifier');
+  assert.equal(meta.lastCheck.raw.replace(/0+Z$/, 'Z'), t1, 'cursor stored with microseconds');
+  assert.equal((await runOnce(db, new Date())).sent.length, 0, 'no repeat from precision loss');
+}
 
-// Second run: nothing new since the checkpoint, so no repeat email.
-const sent2 = [];
-const r2 = await runNotifier({ db, now: new Date(), spacingMs: 0, sendEmail: async (to) => sent2.push(to), log: { log() {}, error() {} } });
-assert.equal(r2.checked, 0);
-assert.equal(sent2.length, 0);
+// ---- 3. Many identical timestamps: progress across pages and the cap, no repeats ----
+{
+  const { db, seed } = project('demo-nhp-ties');
+  const same = minsAgo(5);
+  const n = QUERY_LIMIT + MAX_EMAILS_PER_RUN + 3;
+  await seed('_meta/messageNotifier', { lastCheck: ts(minsAgo(10)) });
+  for (let i = 0; i < n; i++) {
+    const id = `c${String(i).padStart(3, '0')}`;
+    await seed(`users/u${i}`, { email: str(`u${i}@example.com`) });
+    await seed(`conversations/${id}`, { participants: pair(`u${i}`, 'sender'), unreadCount: unread({ [`u${i}`]: 1 }),
+      lastUpdated: ts(same) });
+  }
+  const all = [];
+  for (let run = 0; run < 10; run++) {
+    const r = await runOnce(db, new Date());
+    all.push(...r.sent.map((s) => s.to));
+    if (r.checked === 0) break;
+  }
+  assert.equal(all.length, n, 'everyone emailed');
+  assert.equal(new Set(all).size, n, 'nobody emailed twice');
+}
 
-// First-ever run: missing meta doc is handled (getDoc 404 -> null).
-const fresh = createFirestore({ projectId: 'demo-nhp-empty', token: 'owner', origin });
-const r3 = await runNotifier({ db: fresh, spacingMs: 0, sendEmail: async () => {}, log: { log() {}, error() {} } });
-assert.equal(r3.checked, 0);
+// ---- 4. First-ever run: missing meta doc handled (getDoc 404 -> null) ----
+{
+  const { db } = project('demo-nhp-empty');
+  assert.equal((await runOnce(db, now)).checked, 0);
+}
 
 console.log('EMULATOR E2E: all checks passed');
