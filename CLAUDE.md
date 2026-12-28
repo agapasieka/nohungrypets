@@ -54,7 +54,11 @@ Plain static HTML/CSS/JS + Firebase. Read this before suggesting architecture ch
 
 ## Testing
 - **Rules tests: `tests/rules/`** (committed): stats/admin access, the claim limit, and the
-  listing postcode (district only, e.g. "DE14" — never a full postcode on a public listing).
+  listing postcode (district only, e.g. "DE14" — never a full postcode on a public listing),
+  and messaging (`messaging.test.js`: conversations hold exactly what `js/messaging.js`
+  writes — 2 participants, server time, unread only "mine → 0" / "theirs → +1", text ≤ 2000;
+  `users.email` must be the signed-in account's own email, since the notifier emails it).
+  If you change what `js/messaging.js` writes, change the rules and that test with it.
   `cd tests/rules && npm ci && npm test` (starts the emulator; needs Java 21). CI runs them on
   every PR touching the rules (`firestore-rules-test.yml`) and again before the rules deploy,
   which stops on a failure. Add a test with every rules change.
