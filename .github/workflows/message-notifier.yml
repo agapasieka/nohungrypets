@@ -1,11 +1,10 @@
 name: Message Notifier
 
-# Emails any member who has new unread messages. Runs on a schedule
-# (GitHub Actions is free on public repos). Also runnable on demand via the
-# "Run workflow" button for testing.
+# Manual fallback only. The scheduled notifier now runs as a Cloudflare
+# Worker cron (cloudflare/message-notifier/), because GitHub's schedule was
+# delaying runs by hours. Use the "Run workflow" button if the Worker is down;
+# both share the same _meta/messageNotifier checkpoint, so nothing repeats.
 on:
-  schedule:
-    - cron: "*/10 * * * *"   # every 10 minutes (GitHub may delay a few minutes)
   workflow_dispatch:
 
 permissions:
