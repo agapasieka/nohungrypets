@@ -321,26 +321,46 @@ test('Firestore client sends the right REST requests and keeps microseconds', as
     'no id = lastDocId cleared');
 });
 
-test('self-healing: after repeated dead runs, the poison conversation is skipped', async () => {
-  const db = memoryDb({
-    meta: { lastCheck: t('00'), lastDocId: null },
-    conversations: [conv('bad', 'x', t('01')), conv('c2', 'a', t('02')), conv('c3', 'b', t('03'))],
-    users: { x: { email: 'x@x.com' }, a: { email: 'a@x.com' }, b: { email: 'b@x.com' } }
-  });
-  // Simulate a doc that kills the run (e.g. CPU limit) whenever it's in a full read.
+test('self-healing narrows down to the poison doc; healthy docs ahead of it are delivered', async () => {
+  // 15 healthy conversations, then one that kills any full read, then 3 more.
+  const conversations = [];
+  const users = {};
+  const at = (i) => new Date(t('00').getTime() + (i + 1) * 1000);
+  for (let i = 0; i < 15; i++) {
+    conversations.push(conv(`h${String(i).padStart(2, '0')}`, `u${i}`, at(i)));
+    users[`u${i}`] = { email: `u${i}@x.com` };
+  }
+  conversations.push(conv('poison', 'victim', at(15)));
+  users.victim = { email: 'victim@x.com' };
+  for (let i = 16; i < 19; i++) {
+    conversations.push(conv(`z${i}`, `u${i}`, at(i)));
+    users[`u${i}`] = { email: `u${i}@x.com` };
+  }
+  const db = memoryDb({ meta: { lastCheck: t('00'), lastDocId: null }, conversations, users });
   const realQuery = db.queryPage;
   db.queryPage = async (...args) => {
     const rows = await realQuery(...args);
-    if (args[4].limit > 1 && rows.some((r) => r.id === 'bad')) throw new Error('exceeded CPU');
+    const heavy = args[4].fields.length > 1;
+    if (heavy && rows.some((r) => r.id === 'poison')) throw new Error('exceeded CPU');
     return rows;
   };
-  for (let i = 0; i < MAX_ATTEMPTS; i++) {
-    await assert.rejects(run(db));
-    assert.equal(db.state.meta.attempts, i + 1, 'attempt recorded before the heavy read');
+  const all = [];
+  let deaths = 0;
+  for (let i = 0; i < 60 && all.length < 18; i++) {
+    try {
+      all.push(...(await run(db)).sent.map((s) => s.to));
+    } catch { deaths++; }
   }
-  const r = await run(db);
-  assert.deepEqual(r.sent.map((s) => s.to), ['a@x.com', 'b@x.com'], 'bad skipped, rest delivered');
-  assert.deepEqual(db.state.meta, { lastCheck: t('03'), lastDocId: 'c3', attempts: 0 });
+  assert.equal(all.length, 18, 'all 18 healthy conversations delivered');
+  assert.equal(new Set(all).size, 18, 'no repeats');
+  assert.ok(!all.includes('victim@x.com'), 'only the poison doc was skipped');
+  assert.equal(db.state.meta.attempts, 0, 'back to normal afterwards');
+  assert.ok(deaths <= 8, `bounded number of dead runs (${deaths})`);
+});
+
+test('readLimitFor narrows 50 -> 10 -> 1', async () => {
+  const { readLimitFor } = await import('../src/notify.js');
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(readLimitFor), [QUERY_LIMIT, QUERY_LIMIT, 10, 10, 1, 1]);
 });
 
 test('a document that throws while being read is skipped, not fatal', async () => {

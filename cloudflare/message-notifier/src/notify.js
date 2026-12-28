@@ -29,11 +29,17 @@ const CONVERSATION_FIELDS = ['participants', 'unreadCount', 'relatedListingName'
 export const MAX_EMAILS_PER_RUN = 40;
 
 // Self-healing: each run records an attempt before the heavy read and clears
-// it at the end. If this many runs in a row died without finishing (e.g. a
-// huge member-written doc blows the CPU limit), step past the next
-// conversation so one poison doc can't stop notifications for everyone.
-// 6 runs = 1 hour, so a short Google outage doesn't skip anything.
+// it when it finishes. Runs that die (e.g. a huge member-written doc blows the
+// CPU limit) narrow the read: 2 tries at 50 docs, 2 at 10, 2 at 1. Healthy
+// docs ahead of the culprit still go out at the smaller size, so the cursor
+// walks up to it; only a doc that kills a 1-doc read twice is skipped.
+// (Outages rarely count: if Firestore is down, the attempt write fails first.)
 export const MAX_ATTEMPTS = 6;
+export function readLimitFor(attempts) {
+  if (attempts < 2) return QUERY_LIMIT;
+  if (attempts < 4) return 10;
+  return 1;
+}
 
 // Stop retrying a failed send after this long, so one stuck send can't hold
 // the cursor (and re-send everyone after it) forever.
@@ -140,7 +146,8 @@ export async function runNotifier({ db, sendEmail, now = new Date(), log = conso
   let attempts = meta && typeof meta.attempts === 'number' ? meta.attempts : 0;
 
   if (attempts >= MAX_ATTEMPTS) {
-    // Light query (timestamp only) to find the conversation runs keep dying on.
+    // A 1-doc read died twice on this doc: it's the culprit. Find it with a
+    // timestamp-only query and step past it.
     const [poison] = await db.queryPage('conversations', 'lastUpdated', cursor, upto,
       { limit: 1, fields: ['lastUpdated'] });
     if (poison) {
@@ -151,8 +158,9 @@ export async function runNotifier({ db, sendEmail, now = new Date(), log = conso
   }
   await db.setCursor(META_PATH, cursor, attempts + 1);
 
+  const limit = readLimitFor(attempts);
   const page = await db.queryPage('conversations', 'lastUpdated', cursor, upto,
-    { limit: QUERY_LIMIT, fields: CONVERSATION_FIELDS });
+    { limit, fields: CONVERSATION_FIELDS });
 
   // Walk the page in order, grouping by recipient, until the email cap.
   // `stop` = index of the first conversation left for the next run.
@@ -242,7 +250,10 @@ export async function runNotifier({ db, sendEmail, now = new Date(), log = conso
   log.log(`Checked ${page.length} conversation(s); emailed ${sent} member(s)` +
     (stop < page.length ? `; ${page.length - stop} held for next run.` : '.'));
 
-  // Always written: it also clears the attempt counter (run finished).
-  await db.setCursor(META_PATH, next, 0);
+  // Always written: it also takes back this run's attempt. While narrowed
+  // and there's more to read, stay narrowed (the culprit may be next);
+  // once caught up, go back to full reads.
+  const narrowedAndMore = limit < QUERY_LIMIT && page.length === limit;
+  await db.setCursor(META_PATH, next, narrowedAndMore ? attempts : 0);
   return { checked: page.length, sent, cursor: next };
 }

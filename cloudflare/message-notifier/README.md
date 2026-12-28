@@ -31,11 +31,12 @@ the Worker only trusts two-person conversations with uid-shaped participants,
 ignores anything dated in the future, strips links and invisible characters
 from previews, and paces sends for Resend's rate limit.
 
-**Self-healing:** each run bumps `attempts` before the heavy read and resets it
-when it finishes. After 6 runs in a row (1 h) that didn't finish — e.g. a huge
-member-written doc blowing the 10 ms CPU limit — the next run skips one
-conversation and logs `skipping conversation <id>`. If you see that in the
-logs, look at the doc (and tighten the rules).
+**Self-healing:** each run bumps `attempts` before the heavy read and takes
+it back when it finishes. Runs that die (e.g. a huge member-written doc blows
+the 10 ms CPU limit) narrow the read: 2 tries at 50 docs, 2 at 10, 2 at 1, so
+healthy conversations ahead of the culprit still go out. Only a doc that kills
+a 1-doc read twice is skipped, logged as `skipping conversation <id>`. If you
+see that, look at the doc (and tighten the rules).
 
 No fetch handler and `workers_dev = false`: there is no public URL.
 
