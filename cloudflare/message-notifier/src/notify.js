@@ -1,3 +1,5 @@
+import { cursorKey } from './firestore.js';
+
 // The notifier's logic, ported from .github/message-notifier/notify-messages.js.
 // Kept free of I/O details (Firestore/Resend are passed in) so it can be tested.
 //
@@ -24,17 +26,22 @@ const CONVERSATION_FIELDS = ['participants', 'unreadCount', 'relatedListingName'
   'lastMessage', 'lastUpdated'];
 
 // Workers Free allows 50 subrequests per run. Fixed cost is at most 7 (token,
-// meta read, attempt write, [skip query], query, user batchGet, cursor
-// write), so cap emails at 40.
+// meta read, [skip or window query], attempt write, query, user batchGet,
+// cursor write), so cap emails at 40.
 export const MAX_EMAILS_PER_RUN = 40;
 
-// Self-healing: each run records an attempt before the heavy read and clears
-// it when it finishes. Runs that die (e.g. a huge member-written doc blows the
-// CPU limit) narrow the read: 2 tries at 50 docs, 2 at 10, 2 at 1. Healthy
-// docs ahead of the culprit still go out at the smaller size, so the cursor
-// walks up to it; only a doc that kills a 1-doc read twice is skipped.
+// Self-healing: each run records an attempt (tied to the cursor it was made
+// at) before the heavy read. Runs that die (e.g. a huge member-written doc
+// blows the CPU limit) narrow the read: 2 tries at 50 docs, 2 at 10, 2 at 1.
+// - A successful narrowed run drops back to the start of its stage, so a doc
+//   is only skipped after killing two 1-doc reads in a row at that cursor.
+// - Narrowing only covers the 50 docs the failed wide read held (recorded
+//   cheaply as `narrowEnd`); past them, reads go back to full size.
+// - If anything else moves the cursor (e.g. the old GitHub job), the counter
+//   no longer matches it and resets.
 // (Outages rarely count: if Firestore is down, the attempt write fails first.)
 export const MAX_ATTEMPTS = 6;
+const stageStart = (limit) => (limit === 1 ? 4 : limit === 10 ? 2 : 0);
 export function readLimitFor(attempts) {
   if (attempts < 2) return QUERY_LIMIT;
   if (attempts < 4) return 10;
@@ -143,7 +150,15 @@ export async function runNotifier({ db, sendEmail, now = new Date(), log = conso
     ? { time: meta.lastCheck, id: typeof meta.lastDocId === 'string' ? meta.lastDocId : null }
     : { time: new Date(now.getTime() - FIRST_RUN_LOOKBACK_MS), id: null };
   const upto = new Date(now.getTime() - SETTLE_MS);
-  let attempts = meta && typeof meta.attempts === 'number' ? meta.attempts : 0;
+  const sameCursor = meta && meta.attemptsAt === cursorKey(cursor);
+  let attempts = sameCursor && typeof meta.attempts === 'number' ? meta.attempts : 0;
+  let narrowEnd = sameCursor && meta.narrowEndTime instanceof Date
+    ? { time: meta.narrowEndTime, id: typeof meta.narrowEndId === 'string' ? meta.narrowEndId : null }
+    : null;
+  if (narrowEnd && cursorKey(cursor) >= cursorKey(narrowEnd)) {
+    attempts = 0; // past the window the failed wide read covered
+    narrowEnd = null;
+  }
 
   if (attempts >= MAX_ATTEMPTS) {
     // A 1-doc read died twice on this doc: it's the culprit. Find it with a
@@ -155,8 +170,17 @@ export async function runNotifier({ db, sendEmail, now = new Date(), log = conso
       cursor = { time: poison.data.lastUpdated, id: poison.id };
     }
     attempts = 0;
+    narrowEnd = null;
   }
-  await db.setCursor(META_PATH, cursor, attempts + 1);
+  if (attempts >= 2 && !narrowEnd) {
+    // Wide reads died here: note the last of the 50 docs they covered
+    // (timestamps only, so this read stays tiny).
+    const window = await db.queryPage('conversations', 'lastUpdated', cursor, upto,
+      { limit: QUERY_LIMIT, fields: ['lastUpdated'] });
+    const last = window[window.length - 1];
+    if (last) narrowEnd = { time: last.data.lastUpdated, id: last.id };
+  }
+  await db.setCursor(META_PATH, cursor, { attempts: attempts + 1, narrowEnd });
 
   const limit = readLimitFor(attempts);
   const page = await db.queryPage('conversations', 'lastUpdated', cursor, upto,
@@ -250,10 +274,11 @@ export async function runNotifier({ db, sendEmail, now = new Date(), log = conso
   log.log(`Checked ${page.length} conversation(s); emailed ${sent} member(s)` +
     (stop < page.length ? `; ${page.length - stop} held for next run.` : '.'));
 
-  // Always written: it also takes back this run's attempt. While narrowed
-  // and there's more to read, stay narrowed (the culprit may be next);
-  // once caught up, go back to full reads.
-  const narrowedAndMore = limit < QUERY_LIMIT && page.length === limit;
-  await db.setCursor(META_PATH, next, narrowedAndMore ? attempts : 0);
+  // Always written: it also takes back this run's attempt. A narrowed run
+  // that finished drops to the start of its stage (still inside the window).
+  const done = narrowEnd && cursorKey(next) >= cursorKey(narrowEnd);
+  await db.setCursor(META_PATH, next, done || limit === QUERY_LIMIT
+    ? {}
+    : { attempts: stageStart(limit), narrowEnd });
   return { checked: page.length, sent, cursor: next };
 }

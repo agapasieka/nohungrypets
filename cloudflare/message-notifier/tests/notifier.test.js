@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, createPublicKey, verify } from 'node:crypto';
 
 import { signJwt } from '../src/google-auth.js';
-import { decodeFields, createFirestore, FsTimestamp } from '../src/firestore.js';
+import { decodeFields, createFirestore, FsTimestamp, cursorKey } from '../src/firestore.js';
 import {
   cleanText,
   recipientsOf,
@@ -127,12 +127,16 @@ function memoryDb({ conversations = [], users = {}, meta = null, batchFails = fa
       if (batchFails) throw new Error('boom');
       return new Map(ids.map((id) => [id, users[id] ?? null]));
     },
-    async setCursor(_p, { time, id }, attempts) {
+    async setCursor(_p, cursor, { attempts = 0, narrowEnd = null } = {}) {
       state.writes++;
-      state.meta = { lastCheck: time, lastDocId: id, attempts };
+      state.meta = { lastCheck: cursor.time, lastDocId: cursor.id, attempts, attemptsAt: cursorKey(cursor),
+        narrowEndTime: narrowEnd ? narrowEnd.time : null, narrowEndId: narrowEnd ? narrowEnd.id : null };
     }
   };
 }
+// The cursor + counter part of the stored meta, for assertions.
+const cur = (db) => ({ lastCheck: db.state.meta.lastCheck, lastDocId: db.state.meta.lastDocId,
+  attempts: db.state.meta.attempts });
 const conv = (id, uid, when, extra = {}) => ({ id, data: { participants: [uid, 'sender'],
   unreadCount: { [uid]: 1, sender: 0 }, lastUpdated: when, ...extra } });
 const run = (db, opts = {}) => {
@@ -167,7 +171,7 @@ test('emails unread members once, skips no-email and bad conversations, then adv
   assert.deepEqual(r.sent.map((s) => s.to), ['alice@x.com']);
   assert.equal(r.sent[0].subject, '🐾 1 new message on NoHungryPets');
   assert.match(r.sent[0].text, /"Cat food" — still free\?/);
-  assert.deepEqual(db.state.meta, { lastCheck: t('07'), lastDocId: 'c3', attempts: 0 });
+  assert.deepEqual(cur(db), { lastCheck: t('07'), lastDocId: 'c3', attempts: 0 });
   assert.equal((await run(db)).sent.length, 0, 'second run: nothing new, nothing re-sent');
 });
 
@@ -180,7 +184,7 @@ test('a retryable send failure holds the cursor before that conversation', async
   await run(db, { sendEmail: async (to) => {
     if (to === 'b@x.com') { const e = new Error('Resend 500'); e.status = 500; throw e; }
   } });
-  assert.deepEqual(db.state.meta, { lastCheck: t('05'), lastDocId: 'c1', attempts: 0 }, 'retry from c2');
+  assert.deepEqual(cur(db), { lastCheck: t('05'), lastDocId: 'c1', attempts: 0 }, 'retry from c2');
 });
 
 test('permanent Resend 4xx does not hold the cursor; 429 and 5xx do', async () => {
@@ -205,7 +209,7 @@ test('failures older than the retry age are given up on', async () => {
   const db = memoryDb({ meta: { lastCheck: new Date(old - 1000), lastDocId: null },
     conversations: [conv('c1', 'a', old)], users: { a: { email: 'a@x.com' } } });
   await run(db, { sendEmail: async () => { throw new Error('Resend 500'); } });
-  assert.deepEqual(db.state.meta, { lastCheck: old, lastDocId: 'c1', attempts: 0 });
+  assert.deepEqual(cur(db), { lastCheck: old, lastDocId: 'c1', attempts: 0 });
 });
 
 // Run repeatedly until done; returns every address emailed, in order.
@@ -294,7 +298,8 @@ test('Firestore client sends the right REST requests and keeps microseconds', as
   const users = await db.batchGet('users', ['a', 'z']);
   assert.deepEqual(users.get('a'), { email: 'a@x.com' });
   assert.equal(users.get('z'), null);
-  await db.setCursor('_meta/messageNotifier', { time: rows[0].data.lastUpdated, id: 'c1' }, 3);
+  await db.setCursor('_meta/messageNotifier', { time: rows[0].data.lastUpdated, id: 'c1' },
+    { attempts: 3, narrowEnd: { time: new FsTimestamp('2026-12-28T10:05:00.5Z'), id: 'c9' } });
   await db.setCursor('_meta/messageNotifier', { time: new Date('2026-12-28T10:00:00Z'), id: null });
 
   assert.equal(reqs[0].init.headers.Authorization, 'Bearer tok');
@@ -311,14 +316,14 @@ test('Firestore client sends the right REST requests and keeps microseconds', as
 
   const w1 = reqs[3];
   assert.equal(w1.init.method, 'PATCH');
-  assert.match(w1.url,
-    /\?updateMask\.fieldPaths=lastCheck&updateMask\.fieldPaths=lastDocId&updateMask\.fieldPaths=attempts$/);
+  assert.match(w1.url, /\?updateMask\.fieldPaths=lastCheck&.*updateMask\.fieldPaths=narrowEndId$/);
   assert.deepEqual(JSON.parse(w1.init.body).fields, {
     lastCheck: { timestampValue: '2026-12-28T10:00:00.123456Z' }, lastDocId: { stringValue: 'c1' },
-    attempts: { integerValue: '3' } });
-  assert.deepEqual(JSON.parse(reqs[4].init.body).fields,
-    { lastCheck: { timestampValue: '2026-12-28T10:00:00.000Z' }, attempts: { integerValue: '0' } },
-    'no id = lastDocId cleared');
+    attempts: { integerValue: '3' }, attemptsAt: { stringValue: '2026-12-28T10:00:00.123456000Z|c1' },
+    narrowEndTime: { timestampValue: '2026-12-28T10:05:00.5Z' }, narrowEndId: { stringValue: 'c9' } });
+  assert.deepEqual(JSON.parse(reqs[4].init.body).fields, {
+    lastCheck: { timestampValue: '2026-12-28T10:00:00.000Z' }, attempts: { integerValue: '0' },
+    attemptsAt: { stringValue: '2026-12-28T10:00:00.000000000Z|' } }, 'optional fields cleared');
 });
 
 test('self-healing narrows down to the poison doc; healthy docs ahead of it are delivered', async () => {
@@ -372,4 +377,64 @@ test('a document that throws while being read is skipped, not fatal', async () =
   const r = await run(db);
   assert.deepEqual(r.sent.map((s) => s.to), ['a@x.com']);
   assert.equal(db.state.meta.lastDocId, 'c2');
+});
+
+test('cursorKey orders by time (any fraction length) then id', () => {
+  const k = (raw, id) => cursorKey({ time: new FsTimestamp(raw), id });
+  assert.ok(k('2026-12-28T10:00:00.5Z', 'a') > k('2026-12-28T10:00:00.123456Z', 'z'));
+  assert.ok(k('2026-12-28T10:00:00Z', 'b') > k('2026-12-28T10:00:00Z', 'a'));
+  assert.equal(k('2026-12-28T10:00:00.1Z', 'a'), k('2026-12-28T10:00:00.100000Z', 'a'));
+});
+
+test('a counter left by a different cursor (e.g. the old GitHub job) is ignored', async () => {
+  const limits = [];
+  const db = memoryDb({ meta: { lastCheck: t('00'), lastDocId: null, attempts: 5, attemptsAt: 'stale' },
+    conversations: [conv('c1', 'a', t('01'))], users: { a: { email: 'a@x.com' } } });
+  const realQuery = db.queryPage;
+  db.queryPage = async (...args) => { limits.push(args[4].limit); return realQuery(...args); };
+  await run(db);
+  assert.deepEqual(limits, [QUERY_LIMIT], 'full read, no skip');
+  assert.equal(cur(db).lastDocId, 'c1');
+});
+
+test('a successful 1-doc run resets to the start of its stage (one death never skips)', async () => {
+  const c0 = { time: t('00'), id: null };
+  const db = memoryDb({
+    meta: { lastCheck: t('00'), lastDocId: null, attempts: 5, attemptsAt: cursorKey(c0),
+      narrowEndTime: t('09'), narrowEndId: 'c9' },
+    conversations: [conv('c1', 'a', t('01')), conv('c2', 'b', t('02'))],
+    users: { a: { email: 'a@x.com' }, b: { email: 'b@x.com' } } });
+  const r = await run(db);
+  assert.equal(r.checked, 1, '1-doc read');
+  assert.equal(cur(db).attempts, 4, 'back to the start of the 1-doc stage, not 5');
+});
+
+test('narrowing ends after the failed window; heavy traffic gets full reads again', async () => {
+  // A poison doc at position 3, then plenty of healthy traffic behind it.
+  const conversations = [];
+  const users = {};
+  const at = (i) => new Date(t('00').getTime() + (i + 1) * 1000);
+  for (let i = 0; i < 200; i++) {
+    const id = i === 3 ? 'poison' : `h${String(i).padStart(3, '0')}`;
+    conversations.push(conv(id, `u${i}`, at(i)));
+    users[`u${i}`] = { email: `u${i}@x.com` };
+  }
+  const db = memoryDb({ meta: { lastCheck: t('00'), lastDocId: null }, conversations, users });
+  const realQuery = db.queryPage;
+  const heavyLimits = [];
+  db.queryPage = async (...args) => {
+    const rows = await realQuery(...args);
+    const heavy = args[4].fields.length > 1;
+    if (heavy) heavyLimits.push(args[4].limit);
+    if (heavy && rows.some((r) => r.id === 'poison')) throw new Error('exceeded CPU');
+    return rows;
+  };
+  const all = [];
+  for (let i = 0; i < 60 && all.length < 199; i++) {
+    try { all.push(...(await run(db)).sent.map((s) => s.to)); } catch { /* dead run */ }
+  }
+  assert.equal(all.length, 199, 'every healthy conversation delivered');
+  assert.equal(new Set(all).size, 199, 'no repeats');
+  assert.ok(heavyLimits.slice(-3).every((l) => l === QUERY_LIMIT), `back to full reads: ${heavyLimits}`);
+  assert.ok(heavyLimits.length < 30, `bounded runs (${heavyLimits.length})`);
 });

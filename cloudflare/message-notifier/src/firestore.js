@@ -12,6 +12,13 @@ export class FsTimestamp extends Date {
 }
 export const timestampString = (d) => (d instanceof FsTimestamp ? d.raw : d.toISOString());
 
+// Sortable key for a (time, id) cursor: UTC time with the fraction padded to
+// nanoseconds, then the id. Compare keys as strings.
+export function cursorKey({ time, id }) {
+  const m = /^(.*?)(?:\.(\d+))?Z$/.exec(timestampString(time));
+  return `${m[1]}.${(m[2] || '').padEnd(9, '0')}Z|${id || ''}`;
+}
+
 // Firestore REST wraps every value in a type tag, e.g. {integerValue: "3"}.
 // Note integers arrive as strings, so they must be converted.
 export function decodeValue(v) {
@@ -120,16 +127,21 @@ export function createFirestore({ projectId, token, fetchImpl = fetch,
       return result;
     },
 
-    // Store the notifier cursor and attempt counter, creating the doc if
-    // needed (like set merge).
-    async setCursor(path, { time, id }, attempts = 0) {
-      const mask = ['lastCheck', 'lastDocId', 'attempts']
+    // Store the notifier cursor plus self-healing state, creating the doc if
+    // needed (like set merge). Absent optional fields are cleared.
+    async setCursor(path, cursor, { attempts = 0, narrowEnd = null } = {}) {
+      const mask = ['lastCheck', 'lastDocId', 'attempts', 'attemptsAt', 'narrowEndTime', 'narrowEndId']
         .map((f) => `updateMask.fieldPaths=${f}`).join('&');
       const fields = {
-        lastCheck: { timestampValue: timestampString(time) },
-        attempts: { integerValue: String(attempts) }
+        lastCheck: { timestampValue: timestampString(cursor.time) },
+        attempts: { integerValue: String(attempts) },
+        attemptsAt: { stringValue: cursorKey(cursor) }
       };
-      if (id) fields.lastDocId = { stringValue: id }; // omitted + masked = cleared
+      if (cursor.id) fields.lastDocId = { stringValue: cursor.id };
+      if (narrowEnd) {
+        fields.narrowEndTime = { timestampValue: timestampString(narrowEnd.time) };
+        if (narrowEnd.id) fields.narrowEndId = { stringValue: narrowEnd.id };
+      }
       await call(`${base}/${path}?${mask}`, { method: 'PATCH', body: JSON.stringify({ fields }) });
     }
   };

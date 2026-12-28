@@ -5,7 +5,7 @@
 // "Bearer owner" is the emulator's admin token: it bypasses rules like a
 // service account does.
 import assert from 'node:assert/strict';
-import { createFirestore } from '../src/firestore.js';
+import { createFirestore, cursorKey } from '../src/firestore.js';
 import { runNotifier, QUERY_LIMIT, MAX_EMAILS_PER_RUN } from '../src/notify.js';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
@@ -86,6 +86,15 @@ const minsAgo = (m) => new Date(now.getTime() - m * 60000).toISOString();
   assert.equal((await runOnce(db, now)).sent.length, 1);
   const meta = await db.getDoc('_meta/messageNotifier');
   assert.equal(meta.lastCheck.raw.replace(/0+Z$/, 'Z'), t1, 'cursor stored with microseconds');
+  // The self-healing counter must recognise its own cursor after a real
+  // Firestore round-trip, or it would reset every run and never kick in.
+  assert.equal(meta.attemptsAt, cursorKey({ time: meta.lastCheck, id: meta.lastDocId }));
+  const whole = minsAgo(9).replace(/\.\d{3}Z$/, 'Z'); // no fraction at all
+  await db.setCursor('_meta/messageNotifier', { time: new Date(whole), id: null }, { attempts: 3 });
+  const m2 = await db.getDoc('_meta/messageNotifier');
+  assert.equal(m2.attemptsAt, cursorKey({ time: m2.lastCheck, id: null }), 'whole-second cursor matches too');
+  assert.strictEqual(m2.attempts, 3);
+  await db.setCursor('_meta/messageNotifier', { time: meta.lastCheck, id: meta.lastDocId });
   assert.equal((await runOnce(db, new Date())).sent.length, 0, 'no repeat from precision loss');
 }
 
