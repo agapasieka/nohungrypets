@@ -1,0 +1,20 @@
+# Cloudflare Worker (free plan, NHP's own Cloudflare account): emails members
+# who have new unread messages. Cron only — no public URL.
+name = "nhp-message-notifier"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+preview_urls = false
+
+[triggers]
+# Every 10 minutes. Unlike GitHub's schedule, Cloudflare crons fire on time.
+crons = ["*/10 * * * *"]
+
+[vars]
+FIREBASE_PROJECT_ID = "nohungrypets"
+# Must be on the Resend-verified domain to reach all members (matches the
+# FROM_EMAIL repo variable the GitHub Actions jobs use).
+FROM_EMAIL = "no-reply@nohungrypets.co.uk"
+
+[observability]
+enabled = true
