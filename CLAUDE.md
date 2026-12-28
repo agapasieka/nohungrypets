@@ -10,6 +10,11 @@ Plain static HTML/CSS/JS + Firebase. Read this before suggesting architecture ch
     `firebase-admin` + Resend for email. Existing jobs: `marketing-agent/script/`, and
     `.github/{message-notifier,owner-digest,service-status}/` (each its own `package.json`,
     wired up in `.github/workflows/<name>.yml`). Follow that pattern for new jobs.
+  - Exception: jobs that must run **on time** (GitHub's cron runs hours late) →
+    Cloudflare Worker cron on NHP's own free Cloudflare account. The message notifier
+    lives in `cloudflare/message-notifier/` (Firestore REST + WebCrypto JWT, since
+    `firebase-admin` doesn't run on Workers; free plan: 10 ms CPU, 50 subrequests/run).
+    Auto-deploys from `master` via `.github/workflows/deploy-notifier-worker.yml`.
   - Images → Cloudinary unsigned upload preset (client-side Canvas compression first).
   - Maps → Leaflet + OpenStreetMap; geocoding → postcodes.io. No API keys.
 - Always prefer free / no-cost options; flag any paid suggestion explicitly.
