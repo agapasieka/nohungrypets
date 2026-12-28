@@ -18,9 +18,23 @@ export const MAX_RETRY_AGE_MS = 24 * 60 * 60 * 1000;
 // Allow a little clock skew; anything later is treated as bogus and ignored.
 export const FUTURE_SKEW_MS = 5 * 60 * 1000;
 
-// Firebase Auth uids. Anything else (e.g. containing '/') would break the
-// batched user lookup for everyone, so it's skipped.
-const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+// Conversations read per run (oldest first). A full page means there may be
+// more: the last one is held back so the next run continues from there.
+export const QUERY_LIMIT = 200;
+const CONVERSATION_FIELDS = ['participants', 'unreadCount', 'relatedListingName',
+  'lastMessage', 'lastUpdated'];
+
+// Firebase Auth uids. Anything else (e.g. containing '/', or a reserved
+// `__name__` id) would make the batched user lookup fail for everyone.
+const UID_RE = /^(?!__.*__$)[A-Za-z0-9_-]{1,128}$/;
+
+// js/messaging.js always creates [sender, recipient]. Anything else is not a
+// real conversation (and could be used to mass-mail people).
+const PARTICIPANTS_PER_CONVERSATION = 2;
+
+// Resend's free tier rate-limits sends; space them out. Waiting costs no CPU
+// time on Workers (40 sends ~ 24 s wall time, well inside the cron limit).
+export const SEND_SPACING_MS = 600;
 
 // Conversation text is member-written. The email is plain text, but strip
 // control characters/newlines (no fake extra lines) and links (no phishing
@@ -28,8 +42,13 @@ const UID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 export function cleanText(value, max) {
   if (typeof value !== 'string') return '';
   return value
+    .normalize('NFKC')
+    // zero-width and bidi-override characters (used to disguise links)
+    .replace(/[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
-    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, '[link]')
+    // anything with a scheme, then bare domains (mail apps auto-link those)
+    .replace(/\S*[a-z][a-z0-9+.-]*:\/\/\S*/gi, '[link]')
+    .replace(/\S*\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}\b\S*/gu, '[link]')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max);
@@ -37,11 +56,16 @@ export function cleanText(value, max) {
 
 const META_PATH = '_meta/messageNotifier';
 
-// conversations: [{id, data}] -> Map uid -> {items: [{about, preview}], times: [Date]}
-// Malformed or future-dated conversations are skipped (and never retried).
-export function groupByRecipient(conversations, now = new Date(), log = console) {
-  const byRecipient = new Map();
+// Turn conversations into one email per member.
+// Returns { byRecipient: Map uid -> {items, times}, deferredTimes: [Date] }.
+// - Malformed or future-dated conversations are skipped (never retried).
+// - Conversations are taken oldest first until `cap` members are reached;
+//   the rest are deferred. Because the cut is by time, the held checkpoint
+//   lands after everything already emailed, so nobody gets a repeat.
+export function groupByRecipient(conversations, now = new Date(), log = console,
+  cap = MAX_EMAILS_PER_RUN) {
   const latest = now.getTime() + FUTURE_SKEW_MS;
+  const valid = [];
   for (const { id, data } of conversations) {
     const c = data || {};
     const updated = c.lastUpdated instanceof Date ? c.lastUpdated : null;
@@ -49,23 +73,36 @@ export function groupByRecipient(conversations, now = new Date(), log = console)
       log.log(`Skipping conversation ${id}: missing or future lastUpdated.`);
       continue;
     }
-    const participants = Array.isArray(c.participants)
-      ? c.participants.filter((p) => typeof p === 'string' && UID_RE.test(p))
-      : [];
+    const participants = Array.isArray(c.participants) ? [...new Set(c.participants)] : [];
+    if (participants.length !== PARTICIPANTS_PER_CONVERSATION ||
+        !participants.every((p) => typeof p === 'string' && UID_RE.test(p))) {
+      log.log(`Skipping conversation ${id}: unexpected participants.`);
+      continue;
+    }
     const unreadCount = c.unreadCount && typeof c.unreadCount === 'object' ? c.unreadCount : {};
     const name = cleanText(c.relatedListingName, 60);
-    const about = name ? `"${name}"` : 'a listing';
-    const preview = cleanText(c.lastMessage, 100);
-    for (const uid of new Set(participants)) {
-      if ((Number(unreadCount[uid]) || 0) > 0) {
-        if (!byRecipient.has(uid)) byRecipient.set(uid, { items: [], times: [] });
-        const g = byRecipient.get(uid);
-        g.items.push({ about, preview });
-        g.times.push(updated);
-      }
+    valid.push({
+      updated,
+      recipients: participants.filter((uid) => (Number(unreadCount[uid]) || 0) > 0),
+      item: { about: name ? `"${name}"` : 'a listing', preview: cleanText(c.lastMessage, 100) }
+    });
+  }
+  valid.sort((a, b) => a.updated - b.updated);
+
+  const byRecipient = new Map();
+  const deferredTimes = [];
+  for (const conv of valid) {
+    if (deferredTimes.length > 0) { deferredTimes.push(conv.updated); continue; }
+    const newcomers = conv.recipients.filter((uid) => !byRecipient.has(uid)).length;
+    if (byRecipient.size + newcomers > cap) { deferredTimes.push(conv.updated); continue; }
+    for (const uid of conv.recipients) {
+      if (!byRecipient.has(uid)) byRecipient.set(uid, { items: [], times: [] });
+      const g = byRecipient.get(uid);
+      g.items.push(conv.item);
+      g.times.push(conv.updated);
     }
   }
-  return byRecipient;
+  return { byRecipient, deferredTimes };
 }
 
 export function buildEmail(items) {
@@ -103,26 +140,32 @@ export function usableEmail(user) {
 }
 
 // One notifier run. `db` is a createFirestore() client; `sendEmail(to, subject, text)`.
-export async function runNotifier({ db, sendEmail, now = new Date(), log = console }) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function runNotifier({ db, sendEmail, now = new Date(), log = console,
+  spacingMs = SEND_SPACING_MS }) {
   const meta = await db.getDoc(META_PATH);
   const lastCheck =
     (meta && meta.lastCheck instanceof Date && meta.lastCheck) ||
     new Date(now.getTime() - FIRST_RUN_LOOKBACK_MS);
 
-  const conversations = await db.queryUpdatedSince('conversations', 'lastUpdated', lastCheck);
-  const byRecipient = groupByRecipient(conversations, now, log);
+  const conversations = await db.queryUpdatedBetween('conversations', 'lastUpdated', lastCheck,
+    new Date(now.getTime() + FUTURE_SKEW_MS), { limit: QUERY_LIMIT, fields: CONVERSATION_FIELDS });
+  const pageFull = conversations.length >= QUERY_LIMIT;
+  const held = pageFull ? conversations.pop() : null;
+  if (held) log.log(`Read limit reached; continuing from ${held.id} next run.`);
 
-  const failedTimes = [];
+  const { byRecipient, deferredTimes } = groupByRecipient(conversations, now, log);
+
+  // Deferred conversations hold the checkpoint so the next run picks them up.
+  const failedTimes = [...deferredTimes];
+  if (held && held.data && held.data.lastUpdated instanceof Date) failedTimes.push(held.data.lastUpdated);
   let sent = 0;
+  if (deferredTimes.length > 0) {
+    log.log(`${deferredTimes.length} conversation(s) deferred to next run (cap).`);
+  }
 
-  const recipients = [...byRecipient.keys()];
-  const thisRun = recipients.slice(0, MAX_EMAILS_PER_RUN);
-  for (const uid of recipients.slice(MAX_EMAILS_PER_RUN)) {
-    failedTimes.push(...byRecipient.get(uid).times);
-  }
-  if (recipients.length > thisRun.length) {
-    log.log(`${recipients.length - thisRun.length} recipient(s) deferred to next run (cap).`);
-  }
+  const thisRun = [...byRecipient.keys()];
 
   let users;
   try {
@@ -145,6 +188,7 @@ export async function runNotifier({ db, sendEmail, now = new Date(), log = conso
       }
       const { subject, text } = buildEmail(group.items);
       try {
+        if (sent > 0 && spacingMs > 0) await sleep(spacingMs);
         await sendEmail(email, subject, text);
         sent++;
       } catch (err) {

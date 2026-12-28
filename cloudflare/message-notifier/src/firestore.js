@@ -52,20 +52,27 @@ export function createFirestore({ projectId, token, fetchImpl = fetch,
       }
     },
 
-    // Documents in `collection` whose timestamp `field` is after `after`.
-    async queryUpdatedSince(collection, field, after) {
+    // Documents in `collection` with after < field <= before, oldest first,
+    // at most `limit`, returning only `fields` (keeps memory bounded even if
+    // members write huge or future-dated docs).
+    async queryUpdatedBetween(collection, field, after, before, { limit, fields }) {
+      const range = (op, d) => ({
+        fieldFilter: { field: { fieldPath: field }, op, value: { timestampValue: d.toISOString() } }
+      });
       const rows = await call(`${base}:runQuery`, {
         method: 'POST',
         body: JSON.stringify({
           structuredQuery: {
             from: [{ collectionId: collection }],
+            select: { fields: fields.map((f) => ({ fieldPath: f })) },
             where: {
-              fieldFilter: {
-                field: { fieldPath: field },
-                op: 'GREATER_THAN',
-                value: { timestampValue: after.toISOString() }
+              compositeFilter: {
+                op: 'AND',
+                filters: [range('GREATER_THAN', after), range('LESS_THAN_OR_EQUAL', before)]
               }
-            }
+            },
+            orderBy: [{ field: { fieldPath: field }, direction: 'ASCENDING' }],
+            limit
           }
         })
       });

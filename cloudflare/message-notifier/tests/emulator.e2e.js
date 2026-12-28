@@ -42,21 +42,33 @@ await seed('conversations/c1', {
 });
 // New, unread for a member with no email: skipped, doesn't hold checkpoint.
 await seed('conversations/c2', {
-  participants: { arrayValue: { values: [str('nomail')] } },
+  participants: { arrayValue: { values: [str('nomail'), str('bob')] } },
   unreadCount: { mapValue: { fields: { nomail: { integerValue: '1' } } } },
   lastUpdated: ts(mins(4))
 });
+// Group conversation (3 people): not a real conversation, skipped.
+await seed('conversations/c4', {
+  participants: { arrayValue: { values: [str('alice'), str('bob'), str('nomail')] } },
+  unreadCount: { mapValue: { fields: { bob: { integerValue: '1' } } } },
+  lastUpdated: ts(mins(3))
+});
+// Future-dated: excluded by the query's upper bound.
+await seed('conversations/c5', {
+  participants: { arrayValue: { values: [str('alice'), str('bob')] } },
+  unreadCount: { mapValue: { fields: { bob: { integerValue: '1' } } } },
+  lastUpdated: { timestampValue: '2100-01-01T00:00:00Z' }
+});
 // Old (before lastCheck): must not be emailed again.
 await seed('conversations/c3', {
-  participants: { arrayValue: { values: [str('bob')] } },
+  participants: { arrayValue: { values: [str('bob'), str('alice')] } },
   unreadCount: { mapValue: { fields: { bob: { integerValue: '1' } } } },
   lastUpdated: ts(mins(60))
 });
 
 const sent = [];
-const r = await runNotifier({ db, now, sendEmail: async (to, subject, text) => sent.push({ to, subject, text }) });
+const r = await runNotifier({ db, now, spacingMs: 0, sendEmail: async (to, subject, text) => sent.push({ to, subject, text }) });
 
-assert.equal(r.checked, 2, 'query should return only c1 and c2');
+assert.equal(r.checked, 3, 'query should return c1, c2, c4 (not old c3 or future c5)');
 assert.deepEqual(sent.map((s) => s.to), ['alice@example.com']);
 assert.equal(sent[0].subject, '🐾 1 new message on NoHungryPets');
 assert.match(sent[0].text, /"Cat biscuits" — Still available\?/);
@@ -66,13 +78,13 @@ assert.equal(meta.lastCheck.getTime(), now.getTime(), 'checkpoint advanced to no
 
 // Second run: nothing new since the checkpoint, so no repeat email.
 const sent2 = [];
-const r2 = await runNotifier({ db, now: new Date(), sendEmail: async (to) => sent2.push(to), log: { log() {}, error() {} } });
+const r2 = await runNotifier({ db, now: new Date(), spacingMs: 0, sendEmail: async (to) => sent2.push(to), log: { log() {}, error() {} } });
 assert.equal(r2.checked, 0);
 assert.equal(sent2.length, 0);
 
 // First-ever run: missing meta doc is handled (getDoc 404 -> null).
 const fresh = createFirestore({ projectId: 'demo-nhp-empty', token: 'owner', origin });
-const r3 = await runNotifier({ db: fresh, sendEmail: async () => {}, log: { log() {}, error() {} } });
+const r3 = await runNotifier({ db: fresh, spacingMs: 0, sendEmail: async () => {}, log: { log() {}, error() {} } });
 assert.equal(r3.checked, 0);
 
 console.log('EMULATOR E2E: all checks passed');
