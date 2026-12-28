@@ -23,9 +23,17 @@ export const QUERY_LIMIT = 50;
 const CONVERSATION_FIELDS = ['participants', 'unreadCount', 'relatedListingName',
   'lastMessage', 'lastUpdated'];
 
-// Workers Free allows 50 subrequests per run. Fixed cost is 5 (token, meta
-// read, query, user batchGet, meta write), so cap emails well under 45.
+// Workers Free allows 50 subrequests per run. Fixed cost is at most 7 (token,
+// meta read, attempt write, [skip query], query, user batchGet, cursor
+// write), so cap emails at 40.
 export const MAX_EMAILS_PER_RUN = 40;
+
+// Self-healing: each run records an attempt before the heavy read and clears
+// it at the end. If this many runs in a row died without finishing (e.g. a
+// huge member-written doc blows the CPU limit), step past the next
+// conversation so one poison doc can't stop notifications for everyone.
+// 6 runs = 1 hour, so a short Google outage doesn't skip anything.
+export const MAX_ATTEMPTS = 6;
 
 // Stop retrying a failed send after this long, so one stuck send can't hold
 // the cursor (and re-send everyone after it) forever.
@@ -86,7 +94,11 @@ export function recipientsOf(c) {
     return null;
   }
   const unread = c.unreadCount && typeof c.unreadCount === 'object' ? c.unreadCount : {};
-  return participants.filter((uid) => (Number(unread[uid]) || 0) > 0);
+  // Only real numbers: coercing a member-written map can throw.
+  return participants.filter((uid) => {
+    const n = Object.prototype.hasOwnProperty.call(unread, uid) ? unread[uid] : 0;
+    return typeof n === 'number' && n > 0;
+  });
 }
 
 export function buildEmail(items) {
@@ -121,12 +133,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function runNotifier({ db, sendEmail, now = new Date(), log = console,
   spacingMs = SEND_SPACING_MS }) {
   const meta = await db.getDoc(META_PATH);
-  const cursor = meta && meta.lastCheck instanceof Date
+  let cursor = meta && meta.lastCheck instanceof Date
     ? { time: meta.lastCheck, id: typeof meta.lastDocId === 'string' ? meta.lastDocId : null }
     : { time: new Date(now.getTime() - FIRST_RUN_LOOKBACK_MS), id: null };
+  const upto = new Date(now.getTime() - SETTLE_MS);
+  let attempts = meta && typeof meta.attempts === 'number' ? meta.attempts : 0;
 
-  const page = await db.queryPage('conversations', 'lastUpdated', cursor,
-    new Date(now.getTime() - SETTLE_MS), { limit: QUERY_LIMIT, fields: CONVERSATION_FIELDS });
+  if (attempts >= MAX_ATTEMPTS) {
+    // Light query (timestamp only) to find the conversation runs keep dying on.
+    const [poison] = await db.queryPage('conversations', 'lastUpdated', cursor, upto,
+      { limit: 1, fields: ['lastUpdated'] });
+    if (poison) {
+      log.error(`${attempts} runs in a row did not finish; skipping conversation ${poison.id}.`);
+      cursor = { time: poison.data.lastUpdated, id: poison.id };
+    }
+    attempts = 0;
+  }
+  await db.setCursor(META_PATH, cursor, attempts + 1);
+
+  const page = await db.queryPage('conversations', 'lastUpdated', cursor, upto,
+    { limit: QUERY_LIMIT, fields: CONVERSATION_FIELDS });
 
   // Walk the page in order, grouping by recipient, until the email cap.
   // `stop` = index of the first conversation left for the next run.
@@ -134,10 +160,20 @@ export async function runNotifier({ db, sendEmail, now = new Date(), log = conso
   let stop = page.length;
   for (let i = 0; i < page.length; i++) {
     const { id, data } = page[i];
-    const c = data || {};
-    const recipients = recipientsOf(c);
+    let recipients, item;
+    try {
+      const c = data || {};
+      recipients = recipientsOf(c);
+      if (recipients !== null) {
+        const name = cleanText(c.relatedListingName, 60);
+        item = { about: name ? `"${name}"` : 'a listing', preview: cleanText(c.lastMessage, 100) };
+      }
+    } catch (err) {
+      recipients = null; // never let one odd document stop the run
+      log.error(`Conversation ${id} could not be read:`, err.message);
+    }
     if (recipients === null) {
-      log.log(`Skipping conversation ${id}: unexpected participants.`);
+      log.log(`Skipping conversation ${id}: unexpected participants or data.`);
       continue;
     }
     const newcomers = recipients.filter((uid) => !byRecipient.has(uid)).length;
@@ -146,8 +182,6 @@ export async function runNotifier({ db, sendEmail, now = new Date(), log = conso
       log.log(`Email cap reached; ${page.length - i} conversation(s) left for next run.`);
       break;
     }
-    const name = cleanText(c.relatedListingName, 60);
-    const item = { about: name ? `"${name}"` : 'a listing', preview: cleanText(c.lastMessage, 100) };
     for (const uid of recipients) {
       if (!byRecipient.has(uid)) byRecipient.set(uid, { items: [], indexes: [] });
       const g = byRecipient.get(uid);
@@ -208,6 +242,7 @@ export async function runNotifier({ db, sendEmail, now = new Date(), log = conso
   log.log(`Checked ${page.length} conversation(s); emailed ${sent} member(s)` +
     (stop < page.length ? `; ${page.length - stop} held for next run.` : '.'));
 
-  if (next !== cursor) await db.setCursor(META_PATH, next);
+  // Always written: it also clears the attempt counter (run finished).
+  await db.setCursor(META_PATH, next, 0);
   return { checked: page.length, sent, cursor: next };
 }

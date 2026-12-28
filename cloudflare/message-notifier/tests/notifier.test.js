@@ -12,7 +12,8 @@ import {
   MAX_RETRY_AGE_MS,
   QUERY_LIMIT,
   FIRST_RUN_LOOKBACK_MS,
-  SETTLE_MS
+  SETTLE_MS,
+  MAX_ATTEMPTS
 } from '../src/notify.js';
 
 const silent = { log() {}, error() {} };
@@ -89,6 +90,18 @@ test('only two-person conversations with uid-shaped participants count', () => {
     assert.equal(recipientsOf({ participants, unreadCount: { c: 1 } }), null, JSON.stringify(participants));
   }
   assert.deepEqual(recipientsOf({ participants: ['a', 'b'], unreadCount: 'nope' }), []);
+  // Member-written maps that would throw or mislead if coerced.
+  assert.deepEqual(recipientsOf({ participants: ['a', 'b'],
+    unreadCount: { a: { toString: 'x', valueOf: 'y' }, b: '3' } }), []);
+  assert.deepEqual(recipientsOf({ participants: ['constructor', 'b'], unreadCount: {} }), []);
+});
+
+test('decodeFields ignores __proto__ keys', () => {
+  const out = decodeFields({ __proto__: { mapValue: { fields: { polluted: { booleanValue: true } } } },
+    ok: { stringValue: 'x' } });
+  assert.equal(out.polluted, undefined);
+  assert.equal(Object.getPrototypeOf(out), Object.prototype);
+  assert.equal(out.ok, 'x');
 });
 
 // ---------- full runs against an in-memory Firestore ----------
@@ -97,8 +110,10 @@ test('only two-person conversations with uid-shaped participants count', () => {
 // strictly after the cursor, capped at `upto` and `limit`.
 function memoryDb({ conversations = [], users = {}, meta = null, batchFails = false }) {
   const state = { meta, writes: 0 };
+  const heavyCalls = { n: 0 };
   return {
     state,
+    heavyCalls,
     async getDoc() { return state.meta; },
     async queryPage(_c, _f, cursor, upto, { limit }) {
       const after = (c) => c.data.lastUpdated > cursor.time ||
@@ -112,7 +127,10 @@ function memoryDb({ conversations = [], users = {}, meta = null, batchFails = fa
       if (batchFails) throw new Error('boom');
       return new Map(ids.map((id) => [id, users[id] ?? null]));
     },
-    async setCursor(_p, { time, id }) { state.writes++; state.meta = { lastCheck: time, lastDocId: id }; }
+    async setCursor(_p, { time, id }, attempts) {
+      state.writes++;
+      state.meta = { lastCheck: time, lastDocId: id, attempts };
+    }
   };
 }
 const conv = (id, uid, when, extra = {}) => ({ id, data: { participants: [uid, 'sender'],
@@ -131,7 +149,8 @@ test('first run looks back 15 minutes and ignores the last few seconds', async (
   await run(db);
   assert.equal(seen.cursor.time.getTime(), NOW.getTime() - FIRST_RUN_LOOKBACK_MS);
   assert.equal(seen.upto.getTime(), NOW.getTime() - SETTLE_MS, 'future-dated docs excluded');
-  assert.equal(db.state.writes, 0, 'nothing read = cursor unchanged, no write');
+  assert.equal(+db.state.meta.lastCheck, NOW.getTime() - FIRST_RUN_LOOKBACK_MS, 'cursor unchanged');
+  assert.equal(db.state.meta.attempts, 0, 'finished run clears the attempt counter');
 });
 
 test('emails unread members once, skips no-email and bad conversations, then advances', async () => {
@@ -148,7 +167,7 @@ test('emails unread members once, skips no-email and bad conversations, then adv
   assert.deepEqual(r.sent.map((s) => s.to), ['alice@x.com']);
   assert.equal(r.sent[0].subject, '🐾 1 new message on NoHungryPets');
   assert.match(r.sent[0].text, /"Cat food" — still free\?/);
-  assert.deepEqual(db.state.meta, { lastCheck: t('07'), lastDocId: 'c3' });
+  assert.deepEqual(db.state.meta, { lastCheck: t('07'), lastDocId: 'c3', attempts: 0 });
   assert.equal((await run(db)).sent.length, 0, 'second run: nothing new, nothing re-sent');
 });
 
@@ -161,7 +180,7 @@ test('a retryable send failure holds the cursor before that conversation', async
   await run(db, { sendEmail: async (to) => {
     if (to === 'b@x.com') { const e = new Error('Resend 500'); e.status = 500; throw e; }
   } });
-  assert.deepEqual(db.state.meta, { lastCheck: t('05'), lastDocId: 'c1' }, 'retry from c2');
+  assert.deepEqual(db.state.meta, { lastCheck: t('05'), lastDocId: 'c1', attempts: 0 }, 'retry from c2');
 });
 
 test('permanent Resend 4xx does not hold the cursor; 429 and 5xx do', async () => {
@@ -169,7 +188,7 @@ test('permanent Resend 4xx does not hold the cursor; 429 and 5xx do', async () =
     const db = memoryDb({ meta: { lastCheck: t('00'), lastDocId: null },
       conversations: [conv('c1', 'a', t('05'))], users: { a: { email: 'a@x.com' } } });
     await run(db, { sendEmail: async () => { const e = new Error('x'); e.status = status; throw e; } });
-    assert.equal(db.state.writes === 0, holds, `status ${status}`);
+    assert.equal(db.state.meta.lastDocId === null, holds, `status ${status}`);
   }
 });
 
@@ -178,7 +197,7 @@ test('user lookup failure sends nothing and retries everything', async () => {
     conversations: [conv('c1', 'a', t('05'))], batchFails: true });
   const r = await run(db);
   assert.equal(r.sent.length, 0);
-  assert.equal(db.state.writes, 0);
+  assert.equal(db.state.meta.lastDocId, null, 'cursor held');
 });
 
 test('failures older than the retry age are given up on', async () => {
@@ -186,7 +205,7 @@ test('failures older than the retry age are given up on', async () => {
   const db = memoryDb({ meta: { lastCheck: new Date(old - 1000), lastDocId: null },
     conversations: [conv('c1', 'a', old)], users: { a: { email: 'a@x.com' } } });
   await run(db, { sendEmail: async () => { throw new Error('Resend 500'); } });
-  assert.deepEqual(db.state.meta, { lastCheck: old, lastDocId: 'c1' });
+  assert.deepEqual(db.state.meta, { lastCheck: old, lastDocId: 'c1', attempts: 0 });
 });
 
 // Run repeatedly until done; returns every address emailed, in order.
@@ -275,7 +294,7 @@ test('Firestore client sends the right REST requests and keeps microseconds', as
   const users = await db.batchGet('users', ['a', 'z']);
   assert.deepEqual(users.get('a'), { email: 'a@x.com' });
   assert.equal(users.get('z'), null);
-  await db.setCursor('_meta/messageNotifier', { time: rows[0].data.lastUpdated, id: 'c1' });
+  await db.setCursor('_meta/messageNotifier', { time: rows[0].data.lastUpdated, id: 'c1' }, 3);
   await db.setCursor('_meta/messageNotifier', { time: new Date('2026-12-28T10:00:00Z'), id: null });
 
   assert.equal(reqs[0].init.headers.Authorization, 'Bearer tok');
@@ -292,9 +311,45 @@ test('Firestore client sends the right REST requests and keeps microseconds', as
 
   const w1 = reqs[3];
   assert.equal(w1.init.method, 'PATCH');
-  assert.match(w1.url, /\?updateMask\.fieldPaths=lastCheck&updateMask\.fieldPaths=lastDocId$/);
+  assert.match(w1.url,
+    /\?updateMask\.fieldPaths=lastCheck&updateMask\.fieldPaths=lastDocId&updateMask\.fieldPaths=attempts$/);
   assert.deepEqual(JSON.parse(w1.init.body).fields, {
-    lastCheck: { timestampValue: '2026-12-28T10:00:00.123456Z' }, lastDocId: { stringValue: 'c1' } });
+    lastCheck: { timestampValue: '2026-12-28T10:00:00.123456Z' }, lastDocId: { stringValue: 'c1' },
+    attempts: { integerValue: '3' } });
   assert.deepEqual(JSON.parse(reqs[4].init.body).fields,
-    { lastCheck: { timestampValue: '2026-12-28T10:00:00.000Z' } }, 'no id = lastDocId cleared');
+    { lastCheck: { timestampValue: '2026-12-28T10:00:00.000Z' }, attempts: { integerValue: '0' } },
+    'no id = lastDocId cleared');
+});
+
+test('self-healing: after repeated dead runs, the poison conversation is skipped', async () => {
+  const db = memoryDb({
+    meta: { lastCheck: t('00'), lastDocId: null },
+    conversations: [conv('bad', 'x', t('01')), conv('c2', 'a', t('02')), conv('c3', 'b', t('03'))],
+    users: { x: { email: 'x@x.com' }, a: { email: 'a@x.com' }, b: { email: 'b@x.com' } }
+  });
+  // Simulate a doc that kills the run (e.g. CPU limit) whenever it's in a full read.
+  const realQuery = db.queryPage;
+  db.queryPage = async (...args) => {
+    const rows = await realQuery(...args);
+    if (args[4].limit > 1 && rows.some((r) => r.id === 'bad')) throw new Error('exceeded CPU');
+    return rows;
+  };
+  for (let i = 0; i < MAX_ATTEMPTS; i++) {
+    await assert.rejects(run(db));
+    assert.equal(db.state.meta.attempts, i + 1, 'attempt recorded before the heavy read');
+  }
+  const r = await run(db);
+  assert.deepEqual(r.sent.map((s) => s.to), ['a@x.com', 'b@x.com'], 'bad skipped, rest delivered');
+  assert.deepEqual(db.state.meta, { lastCheck: t('03'), lastDocId: 'c3', attempts: 0 });
+});
+
+test('a document that throws while being read is skipped, not fatal', async () => {
+  const hostile = { participants: ['a', 'b'], lastUpdated: t('01') };
+  Object.defineProperty(hostile, 'unreadCount', { get() { throw new Error('boom'); }, enumerable: true });
+  const db = memoryDb({ meta: { lastCheck: t('00'), lastDocId: null },
+    conversations: [{ id: 'h', data: hostile }, conv('c2', 'a', t('02'))],
+    users: { a: { email: 'a@x.com' } } });
+  const r = await run(db);
+  assert.deepEqual(r.sent.map((s) => s.to), ['a@x.com']);
+  assert.equal(db.state.meta.lastDocId, 'c2');
 });

@@ -29,7 +29,10 @@ export function decodeValue(v) {
 
 export function decodeFields(fields) {
   const out = {};
-  for (const [k, v] of Object.entries(fields || {})) out[k] = decodeValue(v);
+  for (const [k, v] of Object.entries(fields || {})) {
+    if (k === '__proto__') continue; // would replace the object's prototype
+    out[k] = decodeValue(v);
+  }
   return out;
 }
 
@@ -117,10 +120,15 @@ export function createFirestore({ projectId, token, fetchImpl = fetch,
       return result;
     },
 
-    // Store the notifier cursor, creating the doc if needed (like set merge).
-    async setCursor(path, { time, id }) {
-      const mask = ['lastCheck', 'lastDocId'].map((f) => `updateMask.fieldPaths=${f}`).join('&');
-      const fields = { lastCheck: { timestampValue: timestampString(time) } };
+    // Store the notifier cursor and attempt counter, creating the doc if
+    // needed (like set merge).
+    async setCursor(path, { time, id }, attempts = 0) {
+      const mask = ['lastCheck', 'lastDocId', 'attempts']
+        .map((f) => `updateMask.fieldPaths=${f}`).join('&');
+      const fields = {
+        lastCheck: { timestampValue: timestampString(time) },
+        attempts: { integerValue: String(attempts) }
+      };
       if (id) fields.lastDocId = { stringValue: id }; // omitted + masked = cleared
       await call(`${base}/${path}?${mask}`, { method: 'PATCH', body: JSON.stringify({ fields }) });
     }

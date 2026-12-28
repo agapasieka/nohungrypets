@@ -69,6 +69,7 @@ const minsAgo = (m) => new Date(now.getTime() - m * 60000).toISOString();
 
   const meta = await db.getDoc('_meta/messageNotifier');
   assert.equal(meta.lastDocId, 'c4');
+  assert.strictEqual(meta.attempts, 0, 'attempt counter cleared after a finished run');
   const again = await runOnce(db, new Date());
   assert.equal(again.checked, 0, 'cursor resumes after c4');
   assert.equal(again.sent.length, 0);
